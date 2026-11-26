@@ -307,7 +307,7 @@ export class AlphaSynthBase implements IAlphaSynth {
             for (let i = 0; i < SynthConstants.MicroBufferCount; i++) {
                 // synthesize buffer
                 this.sequencer.fillMidiEventQueue();
-                const synthesizedEvents = this.synthesizer.synthesize(
+                const synthesizedEvents = this.synthesizeAudio(
                     samples,
                     bufferPos,
                     SynthConstants.MicroBufferSize
@@ -321,7 +321,7 @@ export class AlphaSynthBase implements IAlphaSynth {
                     }
                 }
                 // tell sequencer to check whether its work is done
-                if (this.sequencer.isFinished) {
+                if (this.sequencer.isFinished && !this.hasAudioDrain()) {
                     break;
                 }
             }
@@ -343,7 +343,7 @@ export class AlphaSynthBase implements IAlphaSynth {
             // but thanks to this code we ensure the output will complete fast as we won't
             // be adding more samples beside a 0.1s ramp-down
             if (this.sequencer.isFinished) {
-                this.synthesizer.noteOffAll(true);
+                this.midiGenerationFinished();
             }
         } else {
             // Tell output that there is no data left for it.
@@ -351,6 +351,16 @@ export class AlphaSynthBase implements IAlphaSynth {
             this.output.addSamples(samples);
         }
     }
+
+    protected synthesizeAudio(samples: Float32Array, bufferPos: number, sampleCount: number): Iterable<SynthEvent> {
+        return this.synthesizer.synthesize(samples, bufferPos, sampleCount);
+    }
+
+    protected hasAudioDrain(): boolean { return false; }
+
+    protected midiGenerationFinished(): void { this.synthesizer.noteOffAll(true); }
+
+    protected playbackSampleCount(sampleCount: number): number { return sampleCount; }
 
     public play(): boolean {
         if (this._isMidiLoaded && this.sequencer.isPlayingOneTimeMidi) {
@@ -564,9 +574,9 @@ export class AlphaSynthBase implements IAlphaSynth {
         if (sampleCount === 0) {
             return;
         }
-        const playedMillis: number = (sampleCount / this.synthesizer.outSampleRate) * 1000;
+        const playedMillis: number = (this.playbackSampleCount(sampleCount) / this.synthesizer.outSampleRate) * 1000;
         this._notPlayedSamples -= sampleCount * SynthConstants.AudioChannels;
-        this.updateTimePosition(this._timePosition + playedMillis, false);
+        if (playedMillis > 0) this.updateTimePosition(this._timePosition + playedMillis, false);
         this.checkForFinish();
     }
 

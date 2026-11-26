@@ -227,6 +227,8 @@ instead of on paperwork, which is better for everyone.
 
 ## Local application behavior
 
+- AlphaSynthBase has protected synthesizeAudio, hasAudioDrain, midiGenerationFinished and playbackSampleCount hooks for the application's compensated shared output. Defaults retain the existing synthesis and completion behavior. Count all raw output frames against pending sample credits, then use converted frames for the existing playback position. Do not advance position on a callback with only alignment silence. Call the MIDI-finished hook after submitting the current packet so asynchronous consumers can retain it before draining delayed audio. No second sequencer or clock is introduced.
+
 - WebAudioHelper.checkSinkIdSupport closes its temporary AudioContext in a finally block before returning the support result. Keep this probe separate from the real player output context and propagate close failures.
 
 - BendPoint.isGenerated marks derived curve samples and defaults to false. Keep the source field, generated serializer and cloner aligned so full and bounded render workers retain it. Custom tablature bend/whammy graphs use marked points for their complete contour and playback, without separate labels/arrows at those points. Remove the bend-line arrow inset only at a marked destination to keep the sampled contour joined. Whammy graphs with generated points use a continuous sign-preserving linear display offset below absolute value 2, joining the existing logarithmic height at 2; playback values remain exact. Unmarked imported graphs retain existing behavior and geometry. Authored curve points/handles stay owned by the application, without this derived flag in its project model.
