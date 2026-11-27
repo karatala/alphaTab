@@ -1,4 +1,5 @@
 import { AlphaTabError, AlphaTabErrorType } from '@coderline/alphatab/AlphaTabError';
+import type { ISynthOutput } from '@coderline/alphatab/synth/ISynthOutput';
 import { VersionInfo } from '@coderline/alphatab/generated/VersionInfo';
 import { AlphaTexImporter } from '@coderline/alphatab/importer/AlphaTexImporter';
 import { CapellaImporter } from '@coderline/alphatab/importer/CapellaImporter';
@@ -610,6 +611,7 @@ export class Environment {
      * @target web
      */
     public static customSynthWorkerFactory: ((settings: Settings) => Worker) | null = null;
+    public static customSynthOutputFactory: ((settings: Settings) => ISynthOutput | null) | null = null;
 
     public static initializeMain(
         createWebWorker: (settings: Settings, nameHint: string) => Worker,

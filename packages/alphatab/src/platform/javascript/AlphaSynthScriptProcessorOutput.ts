@@ -16,10 +16,8 @@ export class AlphaSynthScriptProcessorOutput extends AlphaSynthWebAudioOutputBas
 
     public override open(bufferTimeInMilliseconds: number) {
         super.open(bufferTimeInMilliseconds);
-        this._bufferCount = Math.floor(
-            (bufferTimeInMilliseconds * this.sampleRate) / 1000 / AlphaSynthWebAudioOutputBase.BufferSize
-        );
-        this._circularBuffer = new CircularSampleBuffer(AlphaSynthWebAudioOutputBase.BufferSize * this._bufferCount);
+        this._bufferCount = Math.max(2, Math.floor((Math.max(0, bufferTimeInMilliseconds) * this.sampleRate) / 1000 / this.sampleBufferSize));
+        this._circularBuffer = new CircularSampleBuffer(this.sampleBufferSize * SynthConstants.AudioChannels * this._bufferCount);
         this.onReady();
     }
 
@@ -27,7 +25,7 @@ export class AlphaSynthScriptProcessorOutput extends AlphaSynthWebAudioOutputBas
         super.play();
         const ctx = this.context!;
         // create a script processor node which will replace the silence with the generated audio
-        this._audioNode = ctx.createScriptProcessor(4096, 0, 2);
+        this._audioNode = ctx.createScriptProcessor(Math.max(256, this.sampleBufferSize), 0, 2);
         this._audioNode.onaudioprocess = this._generateSound.bind(this);
         this._circularBuffer.clear();
         this._requestBuffers();
@@ -59,13 +57,13 @@ export class AlphaSynthScriptProcessorOutput extends AlphaSynthWebAudioOutputBas
     private _requestBuffers(): void {
         // if we fall under the half of buffers
         // we request one half
-        const halfBufferCount = (this._bufferCount / 2) | 0;
-        const halfSamples: number = halfBufferCount * AlphaSynthWebAudioOutputBase.BufferSize;
+        const halfBufferCount = Math.max(1, (this._bufferCount / 2) | 0);
+        const halfSamples: number = halfBufferCount * this.sampleBufferSize * SynthConstants.AudioChannels;
         // Issue #631: it can happen that requestBuffers is called multiple times
         // before we already get samples via addSamples, therefore we need to
         // remember how many buffers have been requested, and consider them as available.
         const bufferedSamples =
-            this._circularBuffer.count + this._requestedBufferCount * AlphaSynthWebAudioOutputBase.BufferSize;
+            this._circularBuffer.count + this._requestedBufferCount * this.sampleBufferSize * SynthConstants.AudioChannels;
         if (bufferedSamples < halfSamples) {
             for (let i: number = 0; i < halfBufferCount; i++) {
                 this.onSampleRequest();

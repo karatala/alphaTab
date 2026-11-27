@@ -106,7 +106,7 @@ export interface IAlphaTabWorkerGlobalScope<T> {
  */
 export type IAlphaSynthWorkerMessage =
     /* main -> worker */
-    | { cmd: 'alphaSynth.initialize'; sampleRate: number; logLevel: LogLevel; bufferTimeInMilliseconds: number }
+    | { cmd: 'alphaSynth.initialize'; sampleRate: number; sampleBufferSize?: number; logLevel: LogLevel; bufferTimeInMilliseconds: number }
     | { cmd: 'alphaSynth.setLogLevel'; value: LogLevel }
     | { cmd: 'alphaSynth.setMasterVolume'; value: number }
     | { cmd: 'alphaSynth.setMetronomeVolume'; value: number }

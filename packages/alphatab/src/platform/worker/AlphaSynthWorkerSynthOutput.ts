@@ -19,6 +19,8 @@ export class AlphaSynthWorkerSynthOutput implements ISynthOutput {
     // this value is initialized by the alphaSynth WebWorker wrapper
     // that also includes the alphaSynth library into the worker.
     public static preferredSampleRate: number = 0;
+    public static preferredBufferSize: number = 4096;
+    public get sampleBufferSize(): number { return AlphaSynthWorkerSynthOutput.preferredBufferSize; }
 
     private _main: IAlphaTabWorkerGlobalScope<IAlphaSynthWorkerMessage>;
     private _streamPort: MessagePort | null = null;

@@ -41,6 +41,7 @@ export class AlphaSynthWebWorker {
         switch (cmd) {
             case 'alphaSynth.initialize':
                 AlphaSynthWorkerSynthOutput.preferredSampleRate = data.sampleRate;
+                AlphaSynthWorkerSynthOutput.preferredBufferSize = data.sampleBufferSize ?? 4096;
                 Logger.logLevel = data.logLevel;
                 this._player = this.playerFactory(
                     new AlphaSynthWorkerSynthOutput(this._main),

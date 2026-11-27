@@ -766,6 +766,11 @@ export class BrowserUiFacade implements IUiFacade<unknown> {
      * initializes a alphaSynth version for the client.
      */
     public createWorkerPlayer(): IAlphaSynth | null {
+        const customOutput = Environment.customSynthOutputFactory?.(this._api.settings);
+        if (customOutput) {
+            const worker = Environment.customSynthWorkerFactory?.(this._api.settings) ?? BrowserUiFacade.createAlphaSynthWebWorker(this._api.settings);
+            return new AlphaSynthWebWorkerApi(customOutput, this._api.settings, worker);
+        }
         let player: AlphaSynthWebWorkerApi | null = null;
         const supportsScriptProcessor: boolean = 'ScriptProcessorNode' in window;
 

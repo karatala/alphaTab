@@ -74,6 +74,7 @@ export class AlphaSynthWebWorklet {
             'alphatab',
             class AlphaSynthWebWorkletProcessor extends AudioWorkletProcessor {
                 public static readonly BufferSize: number = 4096;
+                private readonly _packetSamples: number;
 
                 private _outputBuffer: Float32Array = new Float32Array(0);
                 private _circularBuffer!: CircularSampleBuffer;
@@ -86,14 +87,16 @@ export class AlphaSynthWebWorklet {
                     super(options);
 
                     Logger.debug('WebAudio', 'creating processor');
+                    const frames = options.processorOptions.sampleBufferSize ?? AlphaSynthWebWorkletProcessor.BufferSize;
+                    this._packetSamples = frames * SynthConstants.AudioChannels;
 
-                    this._bufferCount = Math.floor(
+                    this._bufferCount = Math.max(2 * Math.ceil(128 / frames), Math.floor(
                         (options.processorOptions.bufferTimeInMilliseconds * sampleRate) /
                             1000 /
-                            AlphaSynthWebWorkletProcessor.BufferSize
-                    );
+                            frames
+                    ));
                     this._circularBuffer = new CircularSampleBuffer(
-                        AlphaSynthWebWorkletProcessor.BufferSize * this._bufferCount
+                        this._packetSamples * this._bufferCount
                     );
 
                     this.port.addEventListener('message', e => this._handleMessage(e));
@@ -180,14 +183,14 @@ export class AlphaSynthWebWorklet {
                 private _requestBuffers(): void {
                     // if we fall under the half of buffers
                     // we request one half
-                    const halfBufferCount = (this._bufferCount / 2) | 0;
-                    const halfSamples: number = halfBufferCount * AlphaSynthWebWorkletProcessor.BufferSize;
+                    const halfBufferCount = Math.max(1, (this._bufferCount / 2) | 0);
+                    const halfSamples: number = halfBufferCount * this._packetSamples;
                     // Issue #631: it can happen that requestBuffers is called multiple times
                     // before we already get samples via addSamples, therefore we need to
                     // remember how many buffers have been requested, and consider them as available.
                     const bufferedSamples =
                         this._circularBuffer.count +
-                        this._requestedBufferCount * AlphaSynthWebWorkletProcessor.BufferSize;
+                        this._requestedBufferCount * this._packetSamples;
                     if (bufferedSamples < halfSamples) {
                         for (let i: number = 0; i < halfBufferCount; i++) {
                             (this._streamPort ?? this.port).postMessage({
@@ -215,8 +218,8 @@ export class AlphaSynthAudioWorkletOutput extends AlphaSynthWebAudioOutputBase {
     private readonly _settings: Settings;
     private _boundHandleMessage: (e: MessageEvent<IAlphaSynthWorkerMessage>) => void;
 
-    public constructor(settings: Settings) {
-        super();
+    public constructor(settings: Settings, options?: AudioContextOptions, sampleBufferSize = 4096) {
+        super(options, sampleBufferSize);
         this._settings = settings;
         this._boundHandleMessage = e => this._handleMessage(e);
     }
@@ -227,7 +230,7 @@ export class AlphaSynthAudioWorkletOutput extends AlphaSynthWebAudioOutputBase {
 
     public override open(bufferTimeInMilliseconds: number) {
         super.open(bufferTimeInMilliseconds);
-        this._bufferTimeInMilliseconds = bufferTimeInMilliseconds;
+        this._bufferTimeInMilliseconds = bufferTimeInMilliseconds > 0 ? bufferTimeInMilliseconds : this.sampleBufferSize * 2000 / this.sampleRate;
         const context = this.context!;
         BrowserUiFacade.createAlphaSynthAudioWorklet(context, this._settings).then(
             () => {
@@ -249,7 +252,8 @@ export class AlphaSynthAudioWorkletOutput extends AlphaSynthWebAudioOutputBase {
             numberOfOutputs: 1,
             outputChannelCount: [2],
             processorOptions: {
-                bufferTimeInMilliseconds: this._bufferTimeInMilliseconds
+                bufferTimeInMilliseconds: this._bufferTimeInMilliseconds,
+                sampleBufferSize: this.sampleBufferSize
             }
         }) as AudioWorkletNode<IAlphaSynthWorkerMessage>;
 

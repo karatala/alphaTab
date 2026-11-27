@@ -41,12 +41,12 @@ export class WebAudioHelper {
         return WebAudioHelper._knownDevices.find(d => d.deviceId === sinkId);
     }
 
-    public static createAudioContext(): AudioContext {
+    public static createAudioContext(options?: AudioContextOptions): AudioContext {
         if ('AudioContext' in Environment.globalThis) {
-            return new AudioContext();
+            return new AudioContext(options);
         }
         if ('webkitAudioContext' in Environment.globalThis) {
-            return new webkitAudioContext();
+            return new webkitAudioContext(options);
         }
         throw new AlphaTabError(AlphaTabErrorType.General, 'AudioContext not found');
     }
@@ -131,6 +131,8 @@ export class WebAudioHelper {
  * @internal
  */
 export abstract class AlphaSynthWebAudioOutputBase implements ISynthOutput {
+    public constructor(protected readonly audioContextOptions?: AudioContextOptions, public readonly sampleBufferSize = 4096) {}
+    public get audioContext(): AudioContext | null { return this.context; }
     protected static readonly BufferSize: number = 4096;
     protected static readonly PreferredSampleRate: number = 44100;
 
@@ -146,7 +148,7 @@ export abstract class AlphaSynthWebAudioOutputBase implements ISynthOutput {
 
     public activate(resumedCallback?: () => void): void {
         if (!this.context) {
-            this.context = WebAudioHelper.createAudioContext();
+            this.context = WebAudioHelper.createAudioContext(this.audioContextOptions);
         }
 
         if (this.context.state === 'suspended' || (this.context.state as string) === 'interrupted') {
@@ -188,7 +190,7 @@ export abstract class AlphaSynthWebAudioOutputBase implements ISynthOutput {
 
     public open(_bufferTimeInMilliseconds: number): void {
         this._patchIosSampleRate();
-        this.context = WebAudioHelper.createAudioContext();
+        this.context = WebAudioHelper.createAudioContext(this.audioContextOptions);
         const ctx: any = this.context;
         if (ctx.state === 'suspended') {
             this._registerResumeHandler();

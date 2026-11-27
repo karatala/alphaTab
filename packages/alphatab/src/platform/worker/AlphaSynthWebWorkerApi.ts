@@ -1,4 +1,3 @@
-import { AlphaSynthAudioWorkletOutput } from '@coderline/alphatab/platform/javascript/AlphaSynthAudioWorkletOutput';
 import { Environment } from '@coderline/alphatab/Environment';
 import {
     EventEmitter,
@@ -276,19 +275,39 @@ export class AlphaSynthWebWorkerApi implements IAlphaSynth {
         this._isLooping = false;
         this._playbackRange = null;
         this._output = player;
+        this._synth = synthWorker;
+        const pending: { message: IAlphaSynthWorkerMessage; transfer?: Transferable[] }[] = [];
+        let initialized = !this._output.initialization, destroyed = false;
+        if (!initialized) this._synth = {
+            addEventListener: synthWorker.addEventListener.bind(synthWorker), removeEventListener: synthWorker.removeEventListener.bind(synthWorker), terminate: synthWorker.terminate.bind(synthWorker),
+            postMessage: (message, transfer) => {
+                if (destroyed) return;
+                if (!initialized && message.cmd === 'alphaSynth.destroy') { destroyed = true; pending.length = 0; this._output.destroy(); synthWorker.terminate(); return; }
+                if (!initialized) pending.push({ message, transfer }); else synthWorker.postMessage(message, transfer);
+            }
+        };
         this._output.ready.on(this._onOutputReady.bind(this));
         this._output.samplesPlayed.on(this.onOutputSamplesPlayed.bind(this));
         this._output.sampleRequest.on(this.onOutputSampleRequest.bind(this));
         this._output.open(settings.player.bufferTimeInMilliseconds);
-        this._synth = synthWorker;
-        if (this._output instanceof AlphaSynthAudioWorkletOutput) this._output.connectWorker(this._synth);
+        const connectedOutput = this._output as ISynthOutput & { connectWorker?: (worker: IAlphaSynthWorker) => void };
+        connectedOutput.connectWorker?.(this._synth);
         this._synth.addEventListener('message', e => this.handleWorkerMessage(e));
-        this._synth.postMessage({
-            cmd: 'alphaSynth.initialize',
-            sampleRate: this._output.sampleRate,
-            logLevel: settings.core.logLevel,
-            bufferTimeInMilliseconds: settings.player.bufferTimeInMilliseconds
-        });
+        const initialize = () => {
+            if (destroyed) return;
+            synthWorker.postMessage({
+                cmd: 'alphaSynth.initialize',
+                sampleRate: this._output.sampleRate,
+                sampleBufferSize: this._output.sampleBufferSize,
+                logLevel: settings.core.logLevel,
+                bufferTimeInMilliseconds: settings.player.bufferTimeInMilliseconds
+            });
+            initialized = true;
+            for (const queued of pending) synthWorker.postMessage(queued.message, queued.transfer);
+            pending.length = 0;
+        };
+        if (this._output.initialization) void this._output.initialization.then(initialize, () => { if (destroyed) return; destroyed = true; pending.length = 0; this._output.destroy(); synthWorker.terminate(); });
+        else initialize();
         this.masterVolume = 1;
         this.playbackSpeed = 1;
         this.metronomeVolume = 0;
@@ -475,8 +494,7 @@ export class AlphaSynthWebWorkerApi implements IAlphaSynth {
                 this._output.addSamples(data.samples);
                 break;
             case 'alphaSynth.output.play':
-                if (this._output instanceof AlphaSynthAudioWorkletOutput) this._output.play(data.streamId);
-                else this._output.play();
+                (this._output as ISynthOutput & { play(streamId?: number): void }).play(data.streamId);
                 break;
             case 'alphaSynth.output.pause':
                 this._output.pause();

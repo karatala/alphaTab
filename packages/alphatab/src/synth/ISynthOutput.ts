@@ -31,6 +31,8 @@ export interface ISynthOutput {
      * Gets the sample rate required by the output.
      */
     readonly sampleRate: number;
+    readonly sampleBufferSize?: number;
+    readonly initialization?: Promise<void>;
 
     /**
      * Called when the output should be opened.

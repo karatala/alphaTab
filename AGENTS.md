@@ -16,7 +16,9 @@
 
 - Local horizontal layout contract: bounded updates compare prior and new system/staff geometry. If offsets, padding, overflow or height change, retain bar renderer layout but rebuild nested bounds for all bars and disable delta transfer for that result. Unchanged staff geometry keeps cached nested bounds and the compact delta path. Compare complete SVG and bounds through Execute/Undo/Redo and non-unit scale.
 
-This document is addressed to AI coding assistants and autonomous agents — GitHub
+- Environment.customSynthOutputFactory selects an application output before the normal browser fallback. ISynthOutput can supply sampleBufferSize and asynchronous initialization; initialize the worker only after the accepted output sample rate is known, then flush queued controls in order. Destroy or failed initialization releases the pending output/worker and suppresses late startup. AlphaSynth renders the requested 64-frame microbuffer multiples, up to 8192 frames; worker output and browser queues use the same stereo packet units. Default callers retain 4096 frames. Web Audio constructors accept context hints without claiming their acceptance; ScriptProcessor retains its 256-frame minimum. Keep one synth worker, output and clock.
+
+This document is addressed to AI coding assistants and autonomous agents - GitHub
 Copilot, Cursor, Claude Code, Codex, ChatGPT and its browsing/agent modes, and any
 similar tool. It is the source of truth for agent behavior in this repository. Other
 agent-specific files (`.github/copilot-instructions.md`, `CLAUDE.md`, `.cursorrules`,

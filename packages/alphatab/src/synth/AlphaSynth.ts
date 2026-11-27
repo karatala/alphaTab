@@ -299,12 +299,11 @@ export class AlphaSynthBase implements IAlphaSynth {
             this.state === PlayerState.Playing &&
             (!this.sequencer.isFinished || this.synthesizer.activeVoiceCount > 0)
         ) {
-            let samples: Float32Array = new Float32Array(
-                SynthConstants.MicroBufferSize * SynthConstants.MicroBufferCount * SynthConstants.AudioChannels
-            );
+            const microBufferCount = Math.max(1, Math.min(128, Math.floor((this.output.sampleBufferSize ?? SynthConstants.MicroBufferSize * SynthConstants.MicroBufferCount) / SynthConstants.MicroBufferSize)));
+            let samples: Float32Array = new Float32Array(SynthConstants.MicroBufferSize * microBufferCount * SynthConstants.AudioChannels);
             let bufferPos: number = 0;
 
-            for (let i = 0; i < SynthConstants.MicroBufferCount; i++) {
+            for (let idx = 0; idx < microBufferCount; idx++) {
                 // synthesize buffer
                 this.sequencer.fillMidiEventQueue();
                 const synthesizedEvents = this.synthesizeAudio(
