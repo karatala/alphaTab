@@ -767,16 +767,15 @@ export class BrowserUiFacade implements IUiFacade<unknown> {
      */
     public createWorkerPlayer(): IAlphaSynth | null {
         const customOutput = Environment.customSynthOutputFactory?.(this._api.settings);
+        let player: AlphaSynthWebWorkerApi | null = null;
+        const supportsScriptProcessor: boolean = !customOutput && 'ScriptProcessorNode' in window;
+
+        const supportsAudioWorklets: boolean = !customOutput && window.isSecureContext && 'AudioWorkletNode' in window;
+
         if (customOutput) {
             const worker = Environment.customSynthWorkerFactory?.(this._api.settings) ?? BrowserUiFacade.createAlphaSynthWebWorker(this._api.settings);
-            return new AlphaSynthWebWorkerApi(customOutput, this._api.settings, worker);
-        }
-        let player: AlphaSynthWebWorkerApi | null = null;
-        const supportsScriptProcessor: boolean = 'ScriptProcessorNode' in window;
-
-        const supportsAudioWorklets: boolean = window.isSecureContext && 'AudioWorkletNode' in window;
-
-        if (supportsAudioWorklets && this._api.settings.player.outputMode === PlayerOutputMode.WebAudioAudioWorklets) {
+            player = new AlphaSynthWebWorkerApi(customOutput, this._api.settings, worker);
+        } else if (supportsAudioWorklets && this._api.settings.player.outputMode === PlayerOutputMode.WebAudioAudioWorklets) {
             Logger.debug('Player', 'Will use webworkers for synthesizing and web audio api with worklets for playback');
             let worker: IAlphaSynthWorker | undefined;
             try {
