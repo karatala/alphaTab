@@ -816,11 +816,13 @@ export class MidiFileGenerator {
         if (beat.isRest) {
             this._handler.addRest(track.index, barStartTick + beatStart, track.playbackInfo.primaryChannel);
         } else if (beat.deadSlapped) {
+            this._handler.setNoteTechniques?.(undefined, ['dead']);
             this._generateDeadSlap(beat, barStartTick, barStartTick + beatStart);
         } else {
             const brushInfo = this._getBrushInfo(beat);
             const rasgueadoInfo = this._getRasgueadoInfo(beat, audioDuration);
             for (const n of beat.notes) {
+                this._handler.setNoteTechniques?.(n);
                 const continued = n.tieOrigin || n.tieDestination || n.slideOrigin || n.slideTarget;
                 if (continued) this._handler.beginNoteGain?.(n, barStartTick + beatStart);
                 this._generateNote(
@@ -834,6 +836,7 @@ export class MidiFileGenerator {
                 if (continued) this._handler.endNoteGain?.();
             }
         }
+        this._handler.setNoteTechniques?.();
 
         if (beat.fade !== FadeType.None) {
             this._handler.setNoteGainEnvelope?.();
@@ -2623,6 +2626,7 @@ export class MidiFileGenerator {
 
     public generateSingleNote(note: Note) {
         const tempo = this.prepareSingleBeat(note.beat);
+        this._handler.setNoteTechniques?.(note);
         if (note.beat.fade !== FadeType.None) {
             this._handler.setNoteGainEnvelope?.(this._noteFadeEnvelope(note.beat, -note.beat.playbackStart, 0, note.beat.playbackDuration));
         }
@@ -2635,5 +2639,6 @@ export class MidiFileGenerator {
             null
         );
         this._handler.setNoteGainEnvelope?.();
+        this._handler.setNoteTechniques?.();
     }
 }

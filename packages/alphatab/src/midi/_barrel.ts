@@ -32,6 +32,7 @@ export {
     NoteOffEvent,
     NoteOnEvent,
     PitchBendEvent,
+    PolyphonicPressureEvent,
     ProgramChangeEvent,
     TempoChangeEvent,
     TimeSignatureEvent

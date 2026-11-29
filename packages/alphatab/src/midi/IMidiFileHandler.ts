@@ -10,6 +10,8 @@ import type { Note } from '@coderline/alphatab/model/Note';
  */
 export interface IMidiFileHandler {
     /** @internal */
+    setNoteTechniques?(note?: Note, techniques?: readonly string[]): void;
+    /** @internal */
     setNoteGainEnvelope?(points?: readonly NoteGainPoint[]): void;
     /** @internal */
     beginNoteGain?(note: Note, tick: number): void;

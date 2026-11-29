@@ -14,11 +14,13 @@ import {
     NoteOffEvent,
     NoteOnEvent,
     PitchBendEvent,
+    PolyphonicPressureEvent,
     ProgramChangeEvent,
     TempoChangeEvent,
     TimeSignatureEvent
 } from '@coderline/alphatab/midi/MidiEvent';
 import { MidiFile, MidiTrack } from '@coderline/alphatab/midi/MidiFile';
+import { notePlaybackTechniques } from '@coderline/alphatab/midi/NotePlaybackTechniques';
 
 /** @internal */
 export interface MidiFileMessage {
@@ -39,6 +41,7 @@ export class MidiFileJsonConverter {
         [MidiEventType.AlphaTabMetronome, ['metronomeNumerator', 'metronomeDurationInTicks', 'metronomeDurationInMilliseconds']],
         [MidiEventType.NoteOn, ['channel', 'noteKey', 'noteVelocity', 'notePairId']],
         [MidiEventType.NoteOff, ['channel', 'noteKey', 'noteVelocity', 'notePairId']],
+        [MidiEventType.PolyphonicPressure, ['channel', 'noteKey', 'noteVelocity']],
         [MidiEventType.ControlChange, ['channel', 'controller', 'value', 'noteFade']],
         [MidiEventType.ProgramChange, ['channel', 'program']],
         [MidiEventType.TempoChange, ['beatsPerMinute']],
@@ -51,15 +54,19 @@ export class MidiFileJsonConverter {
     public static midiFileToMessage(midi: MidiFile): MidiFileMessage {
         const noteGains: NoteGainPoint[][] = [];
         const tracks = midi.tracks.map(track => {
-            const values = new Float64Array(track.events.length * 8);
+            const values = new Float64Array(track.events.length * 9);
             for (let idx = 0; idx < track.events.length; idx++) {
                 const event = track.events[idx];
                 const fields = this._messageFields.get(event.type);
                 if (!fields) throw new AlphaTabError(AlphaTabErrorType.Format, `Unknown Midi Event type: ${event.type}`);
-                const offset = idx * 8;
+                const offset = idx * 9;
                 values[offset] = event.type; values[offset + 1] = event.track; values[offset + 2] = event.tick;
                 for (let fieldIndex = 0; fieldIndex < fields.length; fieldIndex++) values[offset + 3 + fieldIndex] = (event as unknown as Record<string, number>)[fields[fieldIndex]] ?? 0;
-                if (event instanceof NoteOnEvent && event.gainEnvelope) values[offset + 7] = noteGains.push(event.gainEnvelope.map(point => ({ ...point })));
+                if (event.type === MidiEventType.NoteOn) {
+                    const attack = event as NoteOnEvent;
+                    if (attack.gainEnvelope) values[offset + 7] = noteGains.push(attack.gainEnvelope.map(point => ({ ...point })));
+                    if (attack.techniques) values[offset + 8] = notePlaybackTechniques.reduce((flags, technique, idx) => flags | (attack.techniques!.includes(technique) ? 1 << idx : 0), 0);
+                }
             }
             return values;
         });
@@ -72,7 +79,7 @@ export class MidiFileJsonConverter {
         midi.division = message.division; midi.tickShift = message.tickShift;
         for (const values of message.tracks) {
             const track = new MidiTrack();
-            for (let offset = 0; offset < values.length; offset += 8) {
+            for (let offset = 0; offset < values.length; offset += 9) {
                 const type = values[offset] as MidiEventType;
                 const fields = this._messageFields.get(type);
                 if (!fields) throw new AlphaTabError(AlphaTabErrorType.Format, `Unknown Midi Event type: ${type}`);
@@ -93,6 +100,7 @@ export class MidiFileJsonConverter {
                     restored = this.jsObjectToMidiEvent(event);
                 }
                 if (restored instanceof NoteOnEvent && values[offset + 7]) restored.gainEnvelope = message.noteGains?.[values[offset + 7] - 1];
+                if (restored instanceof NoteOnEvent && values[offset + 8]) restored.techniques = notePlaybackTechniques.filter((_technique, idx) => values[offset + 8] & (1 << idx));
                 track.events.push(restored);
             }
             midi.tracks.push(track);
@@ -176,8 +184,9 @@ export class MidiFileJsonConverter {
                     JsonHelper.getValue(midiEvent, 'metronomeDurationInMilliseconds') as number
                 );
             case MidiEventType.NoteOn:
+            case MidiEventType.PolyphonicPressure:
             case MidiEventType.NoteOff: {
-                const EventClass = type === MidiEventType.NoteOn ? NoteOnEvent : NoteOffEvent;
+                const EventClass = type === MidiEventType.NoteOn ? NoteOnEvent : type === MidiEventType.PolyphonicPressure ? PolyphonicPressureEvent : NoteOffEvent;
                 const note = new EventClass(
                     track,
                     tick,
@@ -189,6 +198,8 @@ export class MidiFileJsonConverter {
                 if (pairId) note.notePairId = pairId;
                 if (note instanceof NoteOnEvent) {
                     note.gainEnvelope = JsonHelper.getValue(midiEvent, 'gainEnvelope') as NoteGainPoint[] | undefined;
+                    const techniques = JsonHelper.getValue(midiEvent, 'techniques') as string[] | undefined;
+                    note.techniques = techniques?.slice();
                 }
                 return note;
             }
@@ -297,12 +308,14 @@ export class MidiFileJsonConverter {
                 serialized.set('metronomeDurationInTicks', (midiEvent as AlphaTabMetronomeEvent).metronomeDurationInTicks);
                 break;
             case MidiEventType.NoteOn:
+            case MidiEventType.PolyphonicPressure:
             case MidiEventType.NoteOff:
                 serialized.set('channel', (midiEvent as NoteEvent).channel);
                 serialized.set('noteKey', (midiEvent as NoteEvent).noteKey);
                 serialized.set('noteVelocity', (midiEvent as NoteEvent).noteVelocity);
                 if ((midiEvent as NoteEvent).notePairId !== undefined) serialized.set('notePairId', (midiEvent as NoteEvent).notePairId);
                 if (midiEvent instanceof NoteOnEvent && midiEvent.gainEnvelope) serialized.set('gainEnvelope', midiEvent.gainEnvelope);
+                if (midiEvent instanceof NoteOnEvent && midiEvent.techniques) serialized.set('techniques', midiEvent.techniques.slice());
                 break;
             case MidiEventType.ControlChange:
                 serialized.set('channel', (midiEvent as ControlChangeEvent).channel);

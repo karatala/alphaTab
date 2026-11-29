@@ -20,6 +20,7 @@ import type { IMidiFileHandler } from '@coderline/alphatab/midi/IMidiFileHandler
 import { type MidiFile, MidiFileFormat } from '@coderline/alphatab/midi/MidiFile';
 import { SynthConstants } from '@coderline/alphatab/synth/SynthConstants';
 import type { ControllerType } from '@coderline/alphatab/midi/ControllerType';
+import { inferNotePlaybackTechniques } from '@coderline/alphatab/midi/NotePlaybackTechniques';
 
 /**
  * This implementation of the {@link IMidiFileHandler}
@@ -32,6 +33,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     private _sustainPedals: SustainPedalPlayback | null = null;
     private _nextNotePairId = 1;
     private _noteGainEnvelope?: readonly NoteGainPoint[];
+    private _noteTechniques?: readonly string[];
     private _gainNote?: { note: Note; tick: number; pair?: { attack: NoteOnEvent; release: NoteOffEvent } };
     private readonly _tiedGainAttacks = new Map<number, { attack: NoteOnEvent; release: NoteOffEvent }>();
 
@@ -105,6 +107,11 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
         this._noteGainEnvelope = !this._smf1Mode && points ? points.map(point => ({ tick: point.tick + this.tickShift, gain: point.gain })) : undefined;
     }
 
+    public setNoteTechniques(note?: Note, techniques?: readonly string[]) {
+        const inferred = !this._smf1Mode ? techniques ?? (note ? inferNotePlaybackTechniques(note) : []) : [];
+        this._noteTechniques = inferred.length ? [...inferred] : undefined;
+    }
+
     public beginNoteGain(note: Note, tick: number) {
         if (!this._smf1Mode) this._gainNote = { note, tick: tick + this.tickShift };
     }
@@ -137,6 +144,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
         const noteVelocity = AlphaSynthMidiFileHandler._fixValue(velocity);
         const attack = new NoteOnEvent(track, start, channel, noteKey, noteVelocity);
         attack.gainEnvelope = this._noteGainEnvelope;
+        attack.techniques = this._noteTechniques?.slice();
         const release = new NoteOffEvent(track, start + length, channel, noteKey, noteVelocity);
         if (!this._smf1Mode) {
             attack.notePairId = release.notePairId = this._nextNotePairId++;

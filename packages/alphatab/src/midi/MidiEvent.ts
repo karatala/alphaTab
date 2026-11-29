@@ -23,6 +23,7 @@ export enum MidiEventType {
     TempoChange = 0x51, // 0xFF _0x51_ in Midi 1.0
     PitchBend = 0xe0, // Aligned with Midi 1.0
     PerNotePitchBend = 0x60, // Aligned with Midi 2.0
+    PolyphonicPressure = 0xa0,
     EndOfTrack = 0x2f, // 0xFF _0x2F_ in Midi 1.0
     AlphaTabRest = 0xf1, // SystemExclusive + 1
     AlphaTabMetronome = 0xf2, // SystemExclusive + 2
@@ -315,7 +316,14 @@ export abstract class NoteEvent extends MidiEvent {
  * Represents a note being played
  * @public
  */
+export class PolyphonicPressureEvent extends NoteEvent {
+    public constructor(track: number, tick: number, channel: number, pitch: number, pressure: number) { super(track, tick, MidiEventType.PolyphonicPressure, channel, pitch, pressure); }
+    public override writeTo(stream: IWriteable): void { stream.writeByte(0xa0 | (this.channel & 0x0f)); stream.writeByte(this.noteKey & 0x7f); stream.writeByte(this.noteVelocity & 0x7f); }
+}
+
 export class NoteOnEvent extends NoteEvent {
+    /** Runtime sample-selection labels from the source note and beat. @internal */
+    public techniques?: readonly string[];
     /** Runtime gain points in absolute MIDI ticks. @internal */
     public gainEnvelope?: readonly NoteGainPoint[];
     public constructor(track: number, tick: number, channel: number, noteKey: number, noteVelocity: number) {
