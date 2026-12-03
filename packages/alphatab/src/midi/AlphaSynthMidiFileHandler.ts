@@ -21,6 +21,7 @@ import { type MidiFile, MidiFileFormat } from '@coderline/alphatab/midi/MidiFile
 import { SynthConstants } from '@coderline/alphatab/synth/SynthConstants';
 import type { ControllerType } from '@coderline/alphatab/midi/ControllerType';
 import { inferNotePlaybackTechniques } from '@coderline/alphatab/midi/NotePlaybackTechniques';
+import { OrchestralPlaybackTechniques } from '@coderline/alphatab/midi/OrchestralPlaybackTechniques';
 
 /**
  * This implementation of the {@link IMidiFileHandler}
@@ -34,6 +35,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     private _nextNotePairId = 1;
     private _noteGainEnvelope?: readonly NoteGainPoint[];
     private _noteTechniques?: readonly string[];
+    private readonly _orchestralPlayback = new OrchestralPlaybackTechniques();
     private _percussionArticulation?: number;
     private _gainNote?: { note: Note; tick: number; pair?: { attack: NoteOnEvent; release: NoteOffEvent } };
     private readonly _tiedGainAttacks = new Map<number, { attack: NoteOnEvent; release: NoteOffEvent }>();
@@ -109,7 +111,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     }
 
     public setNoteTechniques(note?: Note, techniques?: readonly string[]) {
-        const inferred = !this._smf1Mode ? techniques ?? (note ? inferNotePlaybackTechniques(note) : []) : [];
+        const inferred = !this._smf1Mode ? techniques ?? (note ? inferNotePlaybackTechniques(note, this._orchestralPlayback.get(note.beat)) : []) : [];
         this._noteTechniques = inferred.length ? [...inferred] : undefined;
         const articulation = note?.playbackPercussionArticulation === undefined ? note?.percussionArticulation : note.playbackPercussionArticulation;
         this._percussionArticulation = !this._smf1Mode && typeof articulation === 'number' && articulation >= 0 ? articulation : undefined;

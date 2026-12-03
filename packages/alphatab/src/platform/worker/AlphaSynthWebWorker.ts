@@ -271,6 +271,7 @@ export class AlphaSynthWebWorker {
     public onMidiEventsPlayed(args: MidiEventsPlayedEventArgs): void {
         this._main.postMessage({
             cmd: 'alphaSynth.midiEventsPlayed',
+            isMainPlayback: args.isMainPlayback,
             events: args.events.map(MidiFileJsonConverter.midiEventToJsObject)
         });
     }

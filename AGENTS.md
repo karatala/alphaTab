@@ -232,6 +232,9 @@ instead of on paperwork, which is better for everyone.
 
 ## Local application behavior
 
+- Text on a beat or rest can select orchestral stroke and bow contact on its written staff. Resolve all marks at one onset before the attacks and read the written state again at repeat destinations. Store the resulting techniques only in the internal MIDI playback flags.
+- Played MIDI retains playback order and identifies main score events for external MIDI. Preserve this identification in the worker protocol. Preview and count-in keep their own event streams.
+
 - AlphaSynthBase has protected synthesizeAudio, hasAudioDrain, midiGenerationFinished and playbackSampleCount hooks for the application's compensated shared output. Defaults retain the existing synthesis and completion behavior. Count all raw output frames against pending sample credits, then use converted frames for the existing playback position. Do not advance position on a callback with only alignment silence. Call the MIDI-finished hook after submitting the current packet so asynchronous consumers can retain it before draining delayed audio. No second sequencer or clock is introduced.
 
 - WebAudioHelper.checkSinkIdSupport closes its temporary AudioContext in a finally block before returning the support result. Keep this probe separate from the real player output context and propagate close failures.

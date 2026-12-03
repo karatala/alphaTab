@@ -13,8 +13,9 @@ export class MidiEventsPlayedEventArgs {
     /**
      * Initializes a new instance of the {@link MidiEventsPlayedEventArgs} class.
      * @param events The events which were played.
+     * @param isMainPlayback Whether the events belong to the main score transport.
      */
-    public constructor(events: MidiEvent[]) {
+    public constructor(events: MidiEvent[], public readonly isMainPlayback: boolean = true) {
         this.events = events;
     }
 }

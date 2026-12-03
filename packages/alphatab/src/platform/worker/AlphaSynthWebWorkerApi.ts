@@ -457,7 +457,7 @@ export class AlphaSynthWebWorkerApi implements IAlphaSynth {
                 break;
             case 'alphaSynth.midiEventsPlayed':
                 (this.midiEventsPlayed as EventEmitterOfT<MidiEventsPlayedEventArgs>).trigger(
-                    new MidiEventsPlayedEventArgs(data.events.map(JsonConverter.jsObjectToMidiEvent))
+                    new MidiEventsPlayedEventArgs(data.events.map(JsonConverter.jsObjectToMidiEvent), data.isMainPlayback)
                 );
                 break;
             case 'alphaSynth.playerStateChanged':

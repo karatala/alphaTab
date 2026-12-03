@@ -701,9 +701,8 @@ export class AlphaSynthBase implements IAlphaSynth {
                 playedEvents.push(synthEvent.event);
             }
             if (playedEvents.length > 0) {
-                playedEvents.reverse();
                 (this.midiEventsPlayed as EventEmitterOfT<MidiEventsPlayedEventArgs>).trigger(
-                    new MidiEventsPlayedEventArgs(playedEvents)
+                    new MidiEventsPlayedEventArgs(playedEvents, this.sequencer.isPlayingMain)
                 );
             }
         }
