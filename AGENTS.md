@@ -13,6 +13,7 @@
 - The MIDI handler exposes the source percussion articulation on each runtime attack. A projection can provide a distinct playback identity or null for a raw MIDI drum note. The application resolves pitch offsets in cents. The converter keeps nonzero offsets in an optional track/event-index list and in the object message used for one-time playback. Preserve original MIDI keys and SMF bytes.
 - The runtime MIDI converter also preserves the optional articulation identity through both message forms for drum routing. Preserve index zero explicitly. The application can reserve a distinct identity for an Original kit audition.
 - Pair each generated playback Note On and Note Off with a file-local ID. Preserve it through packed and object MIDI messages. Standard MIDI bytes do not carry this ID.
+- Note playback techniques include directional hammer/pull arrivals, connected slides and the four score hi-hat symbols. Use the percussion articulation identity to distinguish the half-open and open symbols even when both use MIDI 46. Append technique flags without changing existing bit positions, attacks, duration or MIDI note numbers.
 
 - Local horizontal renderer reuse expands through linked master-bar renderer groups in both directions before caching. A changed middle bar can split or join a grouped effect band; complete SVG and bounds must match full layout through history. This expansion does not request another model owner or full score transmission.
 
