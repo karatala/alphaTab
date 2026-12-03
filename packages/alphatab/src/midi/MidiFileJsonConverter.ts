@@ -29,6 +29,7 @@ export interface MidiFileMessage {
     tracks: Float64Array[];
     noteGains?: NoteGainPoint[][];
     percussionTunings?: [trackIndex: number, eventIndex: number, cents: number][];
+    percussionArticulations?: [trackIndex: number, eventIndex: number, articulation: number][];
 }
 
 /**
@@ -55,6 +56,7 @@ export class MidiFileJsonConverter {
     public static midiFileToMessage(midi: MidiFile): MidiFileMessage {
         const noteGains: NoteGainPoint[][] = [];
         const percussionTunings: NonNullable<MidiFileMessage['percussionTunings']> = [];
+        const percussionArticulations: NonNullable<MidiFileMessage['percussionArticulations']> = [];
         const tracks = midi.tracks.map((track, trackIndex) => {
             const values = new Float64Array(track.events.length * 9);
             for (let idx = 0; idx < track.events.length; idx++) {
@@ -69,11 +71,12 @@ export class MidiFileJsonConverter {
                     if (attack.gainEnvelope) values[offset + 7] = noteGains.push(attack.gainEnvelope.map(point => ({ ...point })));
                     if (attack.techniques) values[offset + 8] = notePlaybackTechniques.reduce((flags, technique, idx) => flags | (attack.techniques!.includes(technique) ? 1 << idx : 0), 0);
                     if (attack.percussionTuningCents) percussionTunings.push([trackIndex, idx, attack.percussionTuningCents]);
+                    if (attack.percussionArticulation !== undefined) percussionArticulations.push([trackIndex, idx, attack.percussionArticulation]);
                 }
             }
             return values;
         });
-        return { division: midi.division, tickShift: midi.tickShift, tracks, ...(noteGains.length ? { noteGains } : {}), ...(percussionTunings.length ? { percussionTunings } : {}) };
+        return { division: midi.division, tickShift: midi.tickShift, tracks, ...(noteGains.length ? { noteGains } : {}), ...(percussionTunings.length ? { percussionTunings } : {}), ...(percussionArticulations.length ? { percussionArticulations } : {}) };
     }
 
     /** Restores the existing event classes and ordering on the receiving worker. @internal */
@@ -111,6 +114,10 @@ export class MidiFileJsonConverter {
         for (const [trackIndex, eventIndex, cents] of message.percussionTunings ?? []) {
             const event = midi.tracks[trackIndex]?.events[eventIndex];
             if (event instanceof NoteOnEvent) event.percussionTuningCents = cents;
+        }
+        for (const [trackIndex, eventIndex, articulation] of message.percussionArticulations ?? []) {
+            const event = midi.tracks[trackIndex]?.events[eventIndex];
+            if (event instanceof NoteOnEvent) event.percussionArticulation = articulation;
         }
         return midi;
     }
@@ -208,6 +215,7 @@ export class MidiFileJsonConverter {
                     const techniques = JsonHelper.getValue(midiEvent, 'techniques') as string[] | undefined;
                     note.techniques = techniques?.slice();
                     note.percussionTuningCents = JsonHelper.getValue(midiEvent, 'percussionTuningCents') as number | undefined;
+                    note.percussionArticulation = JsonHelper.getValue(midiEvent, 'percussionArticulation') as number | undefined;
                 }
                 return note;
             }
@@ -325,6 +333,7 @@ export class MidiFileJsonConverter {
                 if (midiEvent instanceof NoteOnEvent && midiEvent.gainEnvelope) serialized.set('gainEnvelope', midiEvent.gainEnvelope);
                 if (midiEvent instanceof NoteOnEvent && midiEvent.techniques) serialized.set('techniques', midiEvent.techniques.slice());
                 if (midiEvent instanceof NoteOnEvent && midiEvent.percussionTuningCents) serialized.set('percussionTuningCents', midiEvent.percussionTuningCents);
+                if (midiEvent instanceof NoteOnEvent && midiEvent.percussionArticulation !== undefined) serialized.set('percussionArticulation', midiEvent.percussionArticulation);
                 break;
             case MidiEventType.ControlChange:
                 serialized.set('channel', (midiEvent as ControlChangeEvent).channel);
