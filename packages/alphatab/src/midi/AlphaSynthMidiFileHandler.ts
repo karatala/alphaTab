@@ -34,6 +34,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     private _nextNotePairId = 1;
     private _noteGainEnvelope?: readonly NoteGainPoint[];
     private _noteTechniques?: readonly string[];
+    private _percussionArticulation?: number;
     private _gainNote?: { note: Note; tick: number; pair?: { attack: NoteOnEvent; release: NoteOffEvent } };
     private readonly _tiedGainAttacks = new Map<number, { attack: NoteOnEvent; release: NoteOffEvent }>();
 
@@ -110,6 +111,8 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     public setNoteTechniques(note?: Note, techniques?: readonly string[]) {
         const inferred = !this._smf1Mode ? techniques ?? (note ? inferNotePlaybackTechniques(note) : []) : [];
         this._noteTechniques = inferred.length ? [...inferred] : undefined;
+        const articulation = note?.playbackPercussionArticulation === undefined ? note?.percussionArticulation : note.playbackPercussionArticulation;
+        this._percussionArticulation = !this._smf1Mode && typeof articulation === 'number' && articulation >= 0 ? articulation : undefined;
     }
 
     public beginNoteGain(note: Note, tick: number) {
@@ -145,6 +148,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
         const attack = new NoteOnEvent(track, start, channel, noteKey, noteVelocity);
         attack.gainEnvelope = this._noteGainEnvelope;
         attack.techniques = this._noteTechniques?.slice();
+        attack.percussionArticulation = this._percussionArticulation;
         const release = new NoteOffEvent(track, start + length, channel, noteKey, noteVelocity);
         if (!this._smf1Mode) {
             attack.notePairId = release.notePairId = this._nextNotePairId++;

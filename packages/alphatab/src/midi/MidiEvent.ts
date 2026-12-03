@@ -326,6 +326,10 @@ export class NoteOnEvent extends NoteEvent {
     public techniques?: readonly string[];
     /** Runtime gain points in absolute MIDI ticks. @internal */
     public gainEnvelope?: readonly NoteGainPoint[];
+    /** Source percussion articulation index or ID available before playback projection. @internal */
+    public percussionArticulation?: number;
+    /** Runtime pitch offset for this attack, in cents. @internal */
+    public percussionTuningCents?: number;
     public constructor(track: number, tick: number, channel: number, noteKey: number, noteVelocity: number) {
         super(track, tick, MidiEventType.NoteOn, channel, noteKey, noteVelocity);
     }

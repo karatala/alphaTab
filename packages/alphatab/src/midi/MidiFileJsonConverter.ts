@@ -28,6 +28,7 @@ export interface MidiFileMessage {
     tickShift: number;
     tracks: Float64Array[];
     noteGains?: NoteGainPoint[][];
+    percussionTunings?: [trackIndex: number, eventIndex: number, cents: number][];
 }
 
 /**
@@ -53,7 +54,8 @@ export class MidiFileJsonConverter {
     /** Packs worker data into caller-independent transferable arrays. @internal */
     public static midiFileToMessage(midi: MidiFile): MidiFileMessage {
         const noteGains: NoteGainPoint[][] = [];
-        const tracks = midi.tracks.map(track => {
+        const percussionTunings: NonNullable<MidiFileMessage['percussionTunings']> = [];
+        const tracks = midi.tracks.map((track, trackIndex) => {
             const values = new Float64Array(track.events.length * 9);
             for (let idx = 0; idx < track.events.length; idx++) {
                 const event = track.events[idx];
@@ -66,11 +68,12 @@ export class MidiFileJsonConverter {
                     const attack = event as NoteOnEvent;
                     if (attack.gainEnvelope) values[offset + 7] = noteGains.push(attack.gainEnvelope.map(point => ({ ...point })));
                     if (attack.techniques) values[offset + 8] = notePlaybackTechniques.reduce((flags, technique, idx) => flags | (attack.techniques!.includes(technique) ? 1 << idx : 0), 0);
+                    if (attack.percussionTuningCents) percussionTunings.push([trackIndex, idx, attack.percussionTuningCents]);
                 }
             }
             return values;
         });
-        return { division: midi.division, tickShift: midi.tickShift, tracks, ...(noteGains.length ? { noteGains } : {}) };
+        return { division: midi.division, tickShift: midi.tickShift, tracks, ...(noteGains.length ? { noteGains } : {}), ...(percussionTunings.length ? { percussionTunings } : {}) };
     }
 
     /** Restores the existing event classes and ordering on the receiving worker. @internal */
@@ -104,6 +107,10 @@ export class MidiFileJsonConverter {
                 track.events.push(restored);
             }
             midi.tracks.push(track);
+        }
+        for (const [trackIndex, eventIndex, cents] of message.percussionTunings ?? []) {
+            const event = midi.tracks[trackIndex]?.events[eventIndex];
+            if (event instanceof NoteOnEvent) event.percussionTuningCents = cents;
         }
         return midi;
     }
@@ -200,6 +207,7 @@ export class MidiFileJsonConverter {
                     note.gainEnvelope = JsonHelper.getValue(midiEvent, 'gainEnvelope') as NoteGainPoint[] | undefined;
                     const techniques = JsonHelper.getValue(midiEvent, 'techniques') as string[] | undefined;
                     note.techniques = techniques?.slice();
+                    note.percussionTuningCents = JsonHelper.getValue(midiEvent, 'percussionTuningCents') as number | undefined;
                 }
                 return note;
             }
@@ -316,6 +324,7 @@ export class MidiFileJsonConverter {
                 if ((midiEvent as NoteEvent).notePairId !== undefined) serialized.set('notePairId', (midiEvent as NoteEvent).notePairId);
                 if (midiEvent instanceof NoteOnEvent && midiEvent.gainEnvelope) serialized.set('gainEnvelope', midiEvent.gainEnvelope);
                 if (midiEvent instanceof NoteOnEvent && midiEvent.techniques) serialized.set('techniques', midiEvent.techniques.slice());
+                if (midiEvent instanceof NoteOnEvent && midiEvent.percussionTuningCents) serialized.set('percussionTuningCents', midiEvent.percussionTuningCents);
                 break;
             case MidiEventType.ControlChange:
                 serialized.set('channel', (midiEvent as ControlChangeEvent).channel);

@@ -362,6 +362,13 @@ export class Note {
     public percussionArticulation: number = Number.NaN;
 
     /**
+     * Optional playback identity supplied by a score projection. Null means a raw MIDI drum key.
+     * @internal
+     * @json_ignore
+     */
+    public playbackPercussionArticulation?: number | null;
+
+    /**
      * Gets or sets whether this note is visible on the music sheet.
      */
     public isVisible: boolean = true;
