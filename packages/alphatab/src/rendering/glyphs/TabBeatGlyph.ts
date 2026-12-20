@@ -19,6 +19,13 @@ import type { BeatBounds } from '@coderline/alphatab/rendering/utils/BeatBounds'
  * @internal
  */
 export class TabBeatGlyph extends BeatOnNoteGlyphBase {
+    /**
+     * A note without string has no place on the tab: no number, ties or slides are drawn for it.
+     */
+    public static hasTabPosition(note: Note): boolean {
+        return note.isStringed || note.isPercussion;
+    }
+
     public slash: SlashNoteHeadGlyph | null = null;
     public noteNumbers: TabNoteChordGlyph | null = null;
     public restGlyph: TabRestGlyph | null = null;
@@ -111,7 +118,7 @@ export class TabBeatGlyph extends BeatOnNoteGlyphBase {
                 this.noteNumbers = tabNoteNumbers;
                 tabNoteNumbers.beat = this.container.beat;
                 for (const note of this.container.beat.notes) {
-                    if (note.isVisible) {
+                    if (note.isVisible && TabBeatGlyph.hasTabPosition(note)) {
                         this._createNoteGlyph(note);
                     }
                 }
@@ -132,7 +139,7 @@ export class TabBeatGlyph extends BeatOnNoteGlyphBase {
             // Note dots
             //
             if (this.container.beat.dots > 0 && tabRenderer.rhythmMode !== TabRhythmMode.Hidden) {
-                const y: number = this.getNoteY(this.container.beat.maxNote!, NoteYPosition.BottomWithStem);
+                const y: number = this.getLowestNoteY(NoteYPosition.BottomWithStem);
 
                 for (let i: number = 0; i < this.container.beat.dots; i++) {
                     this.addEffect(new AugmentationDotGlyph(0, y));

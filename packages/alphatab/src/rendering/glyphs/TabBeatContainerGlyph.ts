@@ -40,7 +40,7 @@ export class TabBeatContainerGlyph extends BeatContainerGlyph {
     }
 
     protected override createTies(n: Note): void {
-        if (!n.isVisible) {
+        if (!n.isVisible || !TabBeatGlyph.hasTabPosition(n)) {
             return;
         }
         const renderer: TabBarRenderer = this.renderer as TabBarRenderer;

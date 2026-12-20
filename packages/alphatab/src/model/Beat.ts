@@ -1140,10 +1140,10 @@ export class Beat {
                 if (!this.maxNote || note.realValue > this.maxNote.realValue) {
                     this.maxNote = note;
                 }
-                if (!this.minStringNote || note.string < this.minStringNote.string) {
+                if (!this.minStringNote || Number.isNaN(this.minStringNote.string) || note.string < this.minStringNote.string) {
                     this.minStringNote = note;
                 }
-                if (!this.maxStringNote || note.string > this.maxStringNote.string) {
+                if (!this.maxStringNote || Number.isNaN(this.maxStringNote.string) || note.string > this.maxStringNote.string) {
                     this.maxStringNote = note;
                 }
                 if (note.hasEffectSlur) {

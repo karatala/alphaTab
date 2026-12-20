@@ -580,8 +580,8 @@ export class TabBarRenderer extends LineBarRenderer {
             holes.sort((a, b) => a.topY - b.topY);
         }
 
-        // fast path -> single note == full line
-        if (holes.length === 1) {
+        // fast path -> single note (or no note with a string) == full line
+        if (holes.length <= 1) {
             canvas.fillRect(x, topY, this.smuflMetrics.stemThickness, bottomY - topY);
             return;
         }
