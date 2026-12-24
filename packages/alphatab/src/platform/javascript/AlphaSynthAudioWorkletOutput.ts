@@ -80,6 +80,7 @@ export class AlphaSynthWebWorklet {
                 private _circularBuffer!: CircularSampleBuffer;
                 private _bufferCount: number = 0;
                 private _requestedBufferCount: number = 0;
+                private _unreportedFrames = 0;
                 private _isStopped = false;
                 private _streamPort: MessagePort | null = null;
 
@@ -120,6 +121,7 @@ export class AlphaSynthWebWorklet {
                             break;
                         case 'alphaSynth.output.resetSamples':
                             this._circularBuffer.clear();
+                            this._unreportedFrames = 0;
                             break;
                         case 'alphaSynth.output.stop':
                             this._isStopped = true;
@@ -171,10 +173,16 @@ export class AlphaSynthWebWorklet {
                         }
                     }
 
-                    (this._streamPort ?? this.port).postMessage({
-                        cmd: 'alphaSynth.output.samplesPlayed',
-                        samples: samplesFromBuffer / SynthConstants.AudioChannels
-                    });
+                    // Report about 100 times per second, not for each quantum: each report updates the position in the worker
+                    // and on the main thread. An incomplete quantum reports at once, so the end of playback is not delayed.
+                    this._unreportedFrames += framesFromBuffer;
+                    if (this._unreportedFrames >= 512 || (this._unreportedFrames > 0 && framesFromBuffer < left.length)) {
+                        (this._streamPort ?? this.port).postMessage({
+                            cmd: 'alphaSynth.output.samplesPlayed',
+                            samples: this._unreportedFrames
+                        });
+                        this._unreportedFrames = 0;
+                    }
                     this._requestBuffers();
 
                     return this._circularBuffer.count > 0 || !this._isStopped;
