@@ -252,7 +252,9 @@ export class AlphaSynthAudioWorkletOutput extends AlphaSynthWebAudioOutputBase {
             numberOfOutputs: 1,
             outputChannelCount: [2],
             processorOptions: {
-                bufferTimeInMilliseconds: this._bufferTimeInMilliseconds,
+                // Some devices take one large block at a time (80 ms on a Galaxy Tab S3). All its quanta render before new
+                // samples can arrive, and a refill starts below half of the queue. Four blocks keep one block and a reserve in that half.
+                bufferTimeInMilliseconds: Math.max(this._bufferTimeInMilliseconds, (ctx.baseLatency || 0) * 4000),
                 sampleBufferSize: this.sampleBufferSize
             }
         }) as AudioWorkletNode<IAlphaSynthWorkerMessage>;
