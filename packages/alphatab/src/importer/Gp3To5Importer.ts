@@ -1470,7 +1470,8 @@ export class Gp3To5Importer extends ScoreImporter {
         let swapAccidentals = false;
         if (this._versionNumber >= 500) {
             if ((flags & 0x01) !== 0) {
-                newNote.durationPercent = IOHelper.readFloat64BE(this.data);
+                // Guitar Pro writes this double little-endian like its other numbers; a big-endian read gives values such as 2.8e-319 for 0.5.
+                newNote.durationPercent = IOHelper.readFloat64LE(this.data);
             }
             const flags2: number = this.data.readByte();
             swapAccidentals = (flags2 & 0x02) !== 0;

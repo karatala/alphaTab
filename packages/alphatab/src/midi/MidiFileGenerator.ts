@@ -1038,6 +1038,16 @@ export class MidiFileGenerator {
             noteDuration.untilTieOrSlideEnd = projectedDuration;
             noteDuration.noteOnly = projectedDuration;
             noteDuration.letRingEnd = projectedDuration;
+        } else if (!note.isLetRing && !note.isTieDestination && (!note.slideOrigin || note.slideOrigin.slideOutType !== SlideOutType.Legato)) {
+            // The duration percent changes only the sounding length. A manual length wins, a let ring note keeps its full
+            // length, and for a tie or slide chain the first note's value applies to the whole sound. Values outside
+            // 10% to 200% (and missing or nonfinite values) count as 100%.
+            const factor = MidiFileGenerator._durationPercentFactor(note.durationPercent);
+            if (factor !== 1) {
+                noteDuration.noteOnly = Math.max(1, Math.round(noteDuration.noteOnly * factor));
+                noteDuration.untilTieOrSlideEnd = Math.max(1, Math.round(noteDuration.untilTieOrSlideEnd * factor));
+                noteDuration.letRingEnd = noteDuration.untilTieOrSlideEnd;
+            }
         }
         const velocity: number = MidiFileGenerator._getNoteVelocity(note);
         const channel: number = this._determineChannel(track, note);
@@ -1280,6 +1290,10 @@ export class MidiFileGenerator {
 
         const remaining = noteDuration - totalOrnamentDuration;
         this._handler.addNote(track.index, noteStart, remaining, noteKey, velocity, channel);
+    }
+
+    private static _durationPercentFactor(value: number): number {
+        return Number.isFinite(value) && value >= 0.1 && value <= 2 ? value : 1;
     }
 
     private _getNoteDuration(note: Note, beatPlayDuration: number, tempoOnBeatStart: number): MidiNoteDuration {
