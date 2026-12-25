@@ -1020,9 +1020,13 @@ export class MidiFileGenerator {
             }
         }
         const brushOffset: number =
-            rasgueadoInfo == null && note.isStringed && note.string <= brushInfo.length
-                ? brushInfo[note.string - 1]
-                : 0;
+            rasgueadoInfo != null
+                ? 0
+                : note.isStringed
+                  ? note.string <= brushInfo.length
+                      ? brushInfo[note.string - 1]
+                      : 0
+                  : MidiFileGenerator._getPitchBrushOffset(note);
         const noteStart: number = beatStart + brushOffset + (note.playbackStartOffsets?.get(Math.round(beatStart)) ?? 0);
         const noteDuration: MidiNoteDuration = this._getNoteDuration(note, beatDuration, tempoOnBeatStart);
         noteDuration.untilTieOrSlideEnd -= brushOffset;
@@ -2459,6 +2463,28 @@ export class MidiFileGenerator {
         }
 
         return brushInfo;
+    }
+
+    /**
+     * Brush and arpeggio for notes without strings (for example piano): the order goes by pitch.
+     * Down types start at the lowest note, up types at the highest note, as on a string instrument.
+     * The total spread is the beat brush duration; every note still ends with the beat.
+     */
+    private static _getPitchBrushOffset(note: Note): number {
+        const beat = note.beat;
+        if (!beat.brushType || note.isPercussion || note.isTieDestination) return 0;
+        const notes = beat.notes.filter(other => !other.isTieDestination && !other.isPercussion && !other.isStringed);
+        if (notes.length < 2) return 0;
+        const down = beat.brushType === BrushType.ArpeggioDown || beat.brushType === BrushType.BrushDown;
+        const pitch = note.realValue;
+        let rank = 0;
+        for (const other of notes) {
+            if (other === note) continue;
+            const otherPitch = other.realValue;
+            if (otherPitch < pitch || (otherPitch === pitch && other.index < note.index)) rank++;
+        }
+        const step = (beat.brushDuration / (notes.length - 1)) | 0;
+        return (down ? rank : notes.length - 1 - rank) * step;
     }
 
     private _fillBrushInfo(
