@@ -123,6 +123,14 @@ export class MidiFileGenerator {
     public applyTranspositionPitches: boolean = true;
 
     /**
+     * Length in milliseconds of the ramp for beat volume and balance automations. The ramp starts at the beat
+     * onset and goes from the previous value of the track to the new value. 0 keeps the original step.
+     */
+    public automationFadeMilliseconds: number = 0;
+
+    private readonly _automationControls: Map<string, number> = new Map<string, number>();
+
+    /**
      * The computed sync points for synchronizing the midi file with an external backing track.
      */
     public syncPoints: BackingTrackSyncPoint[] = [];
@@ -161,6 +169,7 @@ export class MidiFileGenerator {
         this.transpositionPitches.clear();
         this._calculatedBeatTimers.clear();
         this._tiedPitchRestarts.clear();
+        this._automationControls.clear();
         this._currentTime = 0;
 
         const pedalStaves = this._score.playbackSustainPedals && this._handler.startSustainPedalPlayback
@@ -808,7 +817,7 @@ export class MidiFileGenerator {
 
         const track: Track = beat.voice.bar.staff.track;
         for (const automation of beat.automations) {
-            this._generateNonTempoAutomation(beat, automation, barStartTick);
+            this._generateNonTempoAutomation(beat, automation, barStartTick, tempoOnBeatStart);
         }
         if (beat.fade !== FadeType.None) {
             this._handler.setNoteGainEnvelope?.(this._noteFadeEnvelope(beat, barStartTick, barStartTick + beatStart, audioDuration));
@@ -2526,7 +2535,7 @@ export class MidiFileGenerator {
         return brushInfo;
     }
 
-    private _generateNonTempoAutomation(beat: Beat, automation: Automation, startMove: number): void {
+    private _generateNonTempoAutomation(beat: Beat, automation: Automation, startMove: number, tempo: number = 120): void {
         switch (automation.type) {
             case AutomationType.Instrument:
                 this._addProgramChange(
@@ -2557,39 +2566,35 @@ export class MidiFileGenerator {
                 );
                 break;
             case AutomationType.Balance:
-                const balance: number = MidiFileGenerator._toChannelShort(automation.value);
-                this._handler.addControlChange(
-                    beat.voice.bar.staff.track.index,
-                    beat.playbackStart + startMove,
-                    beat.voice.bar.staff.track.playbackInfo.primaryChannel,
-                    ControllerType.PanCoarse,
-                    balance
-                );
-                this._handler.addControlChange(
-                    beat.voice.bar.staff.track.index,
-                    beat.playbackStart + startMove,
-                    beat.voice.bar.staff.track.playbackInfo.secondaryChannel,
-                    ControllerType.PanCoarse,
-                    balance
-                );
+                this._addAutomationControl(beat, ControllerType.PanCoarse, MidiFileGenerator._toChannelShort(automation.value), beat.playbackStart + startMove, tempo);
                 break;
             case AutomationType.Volume:
-                const volume: number = MidiFileGenerator._toChannelShort(automation.value);
-                this._handler.addControlChange(
-                    beat.voice.bar.staff.track.index,
-                    beat.playbackStart + startMove,
-                    beat.voice.bar.staff.track.playbackInfo.primaryChannel,
-                    ControllerType.VolumeCoarse,
-                    volume
-                );
-                this._handler.addControlChange(
-                    beat.voice.bar.staff.track.index,
-                    beat.playbackStart + startMove,
-                    beat.voice.bar.staff.track.playbackInfo.secondaryChannel,
-                    ControllerType.VolumeCoarse,
-                    volume
-                );
+                this._addAutomationControl(beat, ControllerType.VolumeCoarse, MidiFileGenerator._toChannelShort(automation.value), beat.playbackStart + startMove, tempo);
                 break;
+        }
+    }
+
+    /**
+     * Adds a volume or balance automation on both channels of the track. With a fade length, the value goes in
+     * at most 16 steps from the previous track value to the new value, starting at the beat onset.
+     */
+    private _addAutomationControl(beat: Beat, controller: ControllerType, value: number, tick: number, tempo: number): void {
+        const track = beat.voice.bar.staff.track;
+        const key = `${track.index}:${controller}`;
+        const previous = this._automationControls.get(key) ?? MidiFileGenerator._toChannelShort(controller === ControllerType.VolumeCoarse ? track.playbackInfo.volume : track.playbackInfo.balance);
+        this._automationControls.set(key, value);
+        const fadeTicks = this.automationFadeMilliseconds > 0 ? Math.round(MidiUtils.millisToTicks(this.automationFadeMilliseconds, tempo)) : 0;
+        const steps = fadeTicks > 0 ? Math.min(16, Math.abs(value - previous), fadeTicks) : 0;
+        const emit = (at: number, level: number) => {
+            this._handler.addControlChange(track.index, at, track.playbackInfo.primaryChannel, controller, level);
+            this._handler.addControlChange(track.index, at, track.playbackInfo.secondaryChannel, controller, level);
+        };
+        if (steps <= 1) {
+            emit(tick, value);
+            return;
+        }
+        for (let idx = 0; idx < steps; idx++) {
+            emit(tick + Math.round((fadeTicks * idx) / steps), Math.round(previous + ((value - previous) * (idx + 1)) / steps));
         }
     }
 

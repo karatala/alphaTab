@@ -1415,6 +1415,12 @@ export class AlphaTabApiBase<TSettings> {
     }
 
     /**
+     * Length in milliseconds of the ramp that generated song MIDI uses for beat volume and balance automations.
+     * 0 keeps the original step at the beat start.
+     */
+    public midiAutomationFadeMilliseconds: number = 0;
+
+    /**
      * The metronome volume as percentage (0-1).
      * @remarks
      * Gets or sets the volume of the metronome. By default the metronome is disabled but can be enabled by setting the volume different.
@@ -1912,6 +1918,7 @@ export class AlphaTabApiBase<TSettings> {
 
         // we pass the transposition pitches separately to alphaSynth.
         generator.applyTranspositionPitches = false;
+        generator.automationFadeMilliseconds = this.midiAutomationFadeMilliseconds;
 
         return { score, midiFile, handler, generator };
     }
@@ -4670,6 +4677,7 @@ export class AlphaTabApiBase<TSettings> {
         const handler: AlphaSynthMidiFileHandler = new AlphaSynthMidiFileHandler(midiFile);
         const generator: MidiFileGenerator = new MidiFileGenerator(score, this.settings, handler);
         generator.applyTranspositionPitches = false;
+        generator.automationFadeMilliseconds = this.midiAutomationFadeMilliseconds;
         generator.generate();
 
         const optionsWithChannels = new AudioExportOptions();
