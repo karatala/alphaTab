@@ -10,6 +10,8 @@ import { BeatContainerGlyphBase } from '@coderline/alphatab/rendering/glyphs/Bea
 import { MultiBarRestGlyph } from '@coderline/alphatab/rendering/glyphs/MultiBarRestGlyph';
 import type { BarLayoutingInfo } from '@coderline/alphatab/rendering/staves/BarLayoutingInfo';
 import type { BarBounds } from '@coderline/alphatab/rendering/utils/BarBounds';
+import { BeatBounds } from '@coderline/alphatab/rendering/utils/BeatBounds';
+import { Bounds } from '@coderline/alphatab/rendering/utils/Bounds';
 
 /**
  * @internal
@@ -129,7 +131,30 @@ export class MultiBarRestBeatContainerGlyph extends BeatContainerGlyphBase {
 
     public override applyLayoutingInfo(_info: BarLayoutingInfo): void {}
 
-    public override buildBoundingsLookup(_barBounds: BarBounds, _cx: number, _cy: number): void {}
+    /**
+     * Registers the first beat of the first bar of the rest group, so that an editor can hit test, select and show a cursor on the
+     * merged rest. The other bars of the group have no drawing of their own.
+     */
+    public override buildBoundingsLookup(barBounds: BarBounds, cx: number, _cy: number): void {
+        const beat = this.renderer.bar.voices[0]?.beats[0];
+        if (!beat || !this.renderer.showMultiBarRest) {
+            return;
+        }
+        const beatBounds = new BeatBounds();
+        beatBounds.beat = beat;
+        beatBounds.visualBounds = new Bounds();
+        beatBounds.visualBounds.x = cx + this.x;
+        beatBounds.visualBounds.y = barBounds.visualBounds.y;
+        beatBounds.visualBounds.w = this.width;
+        beatBounds.visualBounds.h = barBounds.visualBounds.h;
+        beatBounds.realBounds = new Bounds();
+        beatBounds.realBounds.x = cx + this.x;
+        beatBounds.realBounds.y = barBounds.realBounds.y;
+        beatBounds.realBounds.w = this.width;
+        beatBounds.realBounds.h = barBounds.realBounds.h;
+        beatBounds.onNotesX = cx + this.x + this.width / 2;
+        barBounds.addBeat(beatBounds);
+    }
 
     public override doLayout(): void {
         if (this.renderer.showMultiBarRest) {
