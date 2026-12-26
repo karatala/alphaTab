@@ -17,6 +17,8 @@ export interface IMidiFileHandler {
     beginNoteGain?(note: Note, tick: number): void;
     /** @internal */
     endNoteGain?(): void;
+    /** Wah pedal position from the notation, 0 closed and 1 open, valid until the next mark. */
+    addWahPedal?(track: number, tick: number, channel: number, position: number): void;
     /** @internal */
     startSustainPedalPlayback?(staves: readonly Staff[], channels: ReadonlySet<number>): void;
     /** @internal */

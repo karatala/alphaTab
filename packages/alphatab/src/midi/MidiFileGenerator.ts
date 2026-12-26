@@ -39,6 +39,7 @@ import { SynthConstants } from '@coderline/alphatab/synth/SynthConstants';
 import { PercussionMapper } from '@coderline/alphatab/model/PercussionMapper';
 import { DynamicValue } from '@coderline/alphatab/model/DynamicValue';
 import { FadeType } from '@coderline/alphatab/model/FadeType';
+import { WahPedal } from '@coderline/alphatab/model/WahPedal';
 import { NoteOrnament } from '@coderline/alphatab/model/NoteOrnament';
 import { Rasgueado } from '@coderline/alphatab/model/Rasgueado';
 import { BackingTrackSyncPoint } from '@coderline/alphatab/synth/IAlphaSynth';
@@ -818,6 +819,9 @@ export class MidiFileGenerator {
         const track: Track = beat.voice.bar.staff.track;
         for (const automation of beat.automations) {
             this._generateNonTempoAutomation(beat, automation, barStartTick, tempoOnBeatStart);
+        }
+        if (beat.wahPedal !== WahPedal.None) {
+            this._handler.addWahPedal?.(track.index, barStartTick + beatStart, track.playbackInfo.primaryChannel, beat.wahPedal === WahPedal.Open ? 1 : 0);
         }
         const fadeEnvelope = beat.fade !== FadeType.None ? this._noteFadeEnvelope(beat, barStartTick, barStartTick + beatStart, audioDuration) : undefined;
         if (beat.fade !== FadeType.None) {

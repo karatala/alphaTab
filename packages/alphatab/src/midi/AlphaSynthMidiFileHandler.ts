@@ -15,6 +15,8 @@ import { SustainPedalPlayback } from '@coderline/alphatab/midi/SustainPedalPlayb
 import { noteGainAt } from '@coderline/alphatab/midi/MidiBeatEffectSlice';
 import type { Bar } from '@coderline/alphatab/model/Bar';
 import type { Note } from '@coderline/alphatab/model/Note';
+import type { Beat } from '@coderline/alphatab/model/Beat';
+import { WahPedal } from '@coderline/alphatab/model/WahPedal';
 import type { Staff } from '@coderline/alphatab/model/Staff';
 import type { IMidiFileHandler } from '@coderline/alphatab/midi/IMidiFileHandler';
 import { type MidiFile, MidiFileFormat } from '@coderline/alphatab/midi/MidiFile';
@@ -28,6 +30,9 @@ import { OrchestralPlaybackTechniques } from '@coderline/alphatab/midi/Orchestra
  * generates a {@link MidiFile} object which can be used in AlphaSynth for playback.
  * @public
  */
+/** Controller number carried by application wah pedal events; players read the wahPedal flag, not this number. @internal */
+const WahPedalController = 85 as ControllerType;
+
 export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     private _midiFile: MidiFile;
     private _smf1Mode: boolean;
@@ -41,6 +46,7 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     private readonly _tiedGainAttacks = new Map<number, { attack: NoteOnEvent; release: NoteOffEvent }>();
     /** Semitones of the second string of the current note's course (Staff.playbackCourses). */
     private _courseOffset?: number;
+    private readonly _wahStates = new WeakMap<Beat, WahPedal>();
 
     /**
      * An indicator by how many midi-ticks the song contents are shifted.
@@ -113,7 +119,9 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     }
 
     public setNoteTechniques(note?: Note, techniques?: readonly string[]) {
-        const inferred = !this._smf1Mode ? techniques ?? (note ? inferNotePlaybackTechniques(note, this._orchestralPlayback.get(note.beat)) : []) : [];
+        const wah = note ? this._heldWah(note.beat) : WahPedal.None;
+        const orchestral = note ? this._orchestralPlayback.get(note.beat) : [];
+        const inferred = !this._smf1Mode ? techniques ?? (note ? inferNotePlaybackTechniques(note, wah === WahPedal.None ? orchestral : [...orchestral, wah === WahPedal.Open ? 'wah-open' : 'wah-closed']) : []) : [];
         this._noteTechniques = inferred.length ? [...inferred] : undefined;
         const articulation = note?.playbackPercussionArticulation === undefined ? note?.percussionArticulation : note.playbackPercussionArticulation;
         this._percussionArticulation = !this._smf1Mode && typeof articulation === 'number' && articulation >= 0 ? articulation : undefined;
@@ -121,6 +129,28 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
         const course = !this._smf1Mode && note && staff?.playbackCourses && note.string > 0 ? staff.playbackCourses[staff.tuning.length - note.string] : undefined;
         // A unison pair (0) adds no second voice: without a small detune it would only double the level and share the key of the played string.
         this._courseOffset = typeof course === 'number' && course !== 0 ? course : undefined;
+    }
+
+    /** The wah mark on this beat, or the last mark before it in the same voice. */
+    private _heldWah(beat: Beat): WahPedal {
+        const visited: Beat[] = [];
+        let current: Beat | null = beat, state = WahPedal.None;
+        while (current) {
+            const known = this._wahStates.get(current);
+            if (known !== undefined) { state = known; break; }
+            if (current.wahPedal !== WahPedal.None) { state = current.wahPedal; break; }
+            visited.push(current);
+            current = current.previousBeat;
+        }
+        for (const passed of visited) this._wahStates.set(passed, state);
+        return state;
+    }
+
+    public addWahPedal(track: number, tick: number, channel: number, position: number) {
+        if (this._smf1Mode) return;
+        const event = new ControlChangeEvent(track, tick + this.tickShift, channel, WahPedalController, Math.round(Math.min(1, Math.max(0, position)) * 127));
+        event.wahPedal = true;
+        this._midiFile.addEvent(event);
     }
 
     public beginNoteGain(note: Note, tick: number) {

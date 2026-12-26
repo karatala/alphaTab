@@ -5,7 +5,7 @@ import { PercussionMapper } from '@coderline/alphatab/model/PercussionMapper';
 /** Runtime sample-selection labels; standard MIDI bytes omit these labels. @internal */
 export const notePlaybackTechniques = ['slap', 'pop', 'tap', 'palm-mute', 'harmonic', 'dead', 'ghost', 'staccato', 'accent', 'heavy-accent', 'tenuto', 'let-ring', 'vibrato', 'legato', 'tremolo',
     'hammer-on', 'pull-off', 'slide', 'hihat-closed', 'hihat-half-open', 'hihat-open', 'hihat-pedal',
-    'arco', 'pizzicato', 'spiccato', 'sul-ponticello', 'sul-tasto'] as const;
+    'arco', 'pizzicato', 'spiccato', 'sul-ponticello', 'sul-tasto', 'wah-open', 'wah-closed'] as const;
 
 /** @internal */
 export function inferNotePlaybackTechniques(note: Note, orchestral: readonly string[] = []): string[] {

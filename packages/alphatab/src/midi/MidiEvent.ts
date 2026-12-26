@@ -372,6 +372,8 @@ export class NoteOffEvent extends NoteEvent {
 export class ControlChangeEvent extends MidiEvent {
     /** Compatibility event for players without independent note gain. @internal */
     public noteFade?: true;
+    /** Application wah pedal position from the notation: value 0 closed to 127 open. It is not a MIDI controller. @internal */
+    public wahPedal?: true;
     /**
      * The channel for which the controller is changing.
      */

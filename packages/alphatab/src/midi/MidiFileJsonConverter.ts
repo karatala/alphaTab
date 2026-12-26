@@ -44,7 +44,7 @@ export class MidiFileJsonConverter {
         [MidiEventType.NoteOn, ['channel', 'noteKey', 'noteVelocity', 'notePairId']],
         [MidiEventType.NoteOff, ['channel', 'noteKey', 'noteVelocity', 'notePairId']],
         [MidiEventType.PolyphonicPressure, ['channel', 'noteKey', 'noteVelocity']],
-        [MidiEventType.ControlChange, ['channel', 'controller', 'value', 'noteFade']],
+        [MidiEventType.ControlChange, ['channel', 'controller', 'value', 'noteFade', 'wahPedal']],
         [MidiEventType.ProgramChange, ['channel', 'program']],
         [MidiEventType.TempoChange, ['beatsPerMinute']],
         [MidiEventType.PitchBend, ['channel', 'value']],
@@ -229,6 +229,8 @@ export class MidiFileJsonConverter {
                 );
                 const noteFade = JsonHelper.getValue(midiEvent, 'noteFade');
                 if (noteFade === 1 || noteFade === true) change.noteFade = true;
+                const wahPedal = JsonHelper.getValue(midiEvent, 'wahPedal');
+                if (wahPedal === 1 || wahPedal === true) change.wahPedal = true;
                 return change;
             }
             case MidiEventType.ProgramChange:
@@ -340,6 +342,7 @@ export class MidiFileJsonConverter {
                 serialized.set('controller', (midiEvent as ControlChangeEvent).controller as number);
                 serialized.set('value', (midiEvent as ControlChangeEvent).value);
                 if ((midiEvent as ControlChangeEvent).noteFade) serialized.set('noteFade', true);
+                if ((midiEvent as ControlChangeEvent).wahPedal) serialized.set('wahPedal', true);
                 break;
             case MidiEventType.ProgramChange:
                 serialized.set('channel', (midiEvent as ProgramChangeEvent).channel);
