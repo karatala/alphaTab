@@ -50,6 +50,14 @@ export class Staff {
     public capo: number = 0;
 
     /**
+     * Application string pairs (courses) for playback, in the order of the tuning: semitones of the second string
+     * of each pair above the played note (12 octave, 0 unison) or null for a single string. Not saved notation.
+     * @clone_ignore
+     * @json_ignore
+     */
+    public playbackCourses?: (number | null)[];
+
+    /**
      * Gets or sets the number of semitones this track should be
      * transposed. This applies to rendering and playback.
      */

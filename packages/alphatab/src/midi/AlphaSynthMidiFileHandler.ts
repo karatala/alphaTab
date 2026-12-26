@@ -39,6 +39,8 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     private _percussionArticulation?: number;
     private _gainNote?: { note: Note; tick: number; pair?: { attack: NoteOnEvent; release: NoteOffEvent } };
     private readonly _tiedGainAttacks = new Map<number, { attack: NoteOnEvent; release: NoteOffEvent }>();
+    /** Semitones of the second string of the current note's course (Staff.playbackCourses). */
+    private _courseOffset?: number;
 
     /**
      * An indicator by how many midi-ticks the song contents are shifted.
@@ -115,6 +117,10 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
         this._noteTechniques = inferred.length ? [...inferred] : undefined;
         const articulation = note?.playbackPercussionArticulation === undefined ? note?.percussionArticulation : note.playbackPercussionArticulation;
         this._percussionArticulation = !this._smf1Mode && typeof articulation === 'number' && articulation >= 0 ? articulation : undefined;
+        const staff = note?.beat.voice.bar.staff;
+        const course = !this._smf1Mode && note && staff?.playbackCourses && note.string > 0 ? staff.playbackCourses[staff.tuning.length - note.string] : undefined;
+        // A unison pair (0) adds no second voice: without a small detune it would only double the level and share the key of the played string.
+        this._courseOffset = typeof course === 'number' && course !== 0 ? course : undefined;
     }
 
     public beginNoteGain(note: Note, tick: number) {
@@ -159,6 +165,19 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
         this._midiFile.addEvent(attack);
         this._midiFile.addEvent(release);
         this._sustainPedals?.addNote(attack, release);
+        // A string pair (12-string guitar) sounds a second string with the same timing, strength, gain and techniques. It is not a notation note.
+        const courseKey = this._courseOffset === undefined ? -1 : noteKey + this._courseOffset;
+        if (courseKey >= 0 && courseKey <= 127) {
+            const courseAttack = new NoteOnEvent(track, start, channel, courseKey, noteVelocity);
+            courseAttack.gainEnvelope = attack.gainEnvelope;
+            courseAttack.techniques = attack.techniques?.slice();
+            courseAttack.percussionArticulation = attack.percussionArticulation;
+            const courseRelease = new NoteOffEvent(track, start + length, channel, courseKey, noteVelocity);
+            courseAttack.notePairId = courseRelease.notePairId = this._nextNotePairId++;
+            this._midiFile.addEvent(courseAttack);
+            this._midiFile.addEvent(courseRelease);
+            this._sustainPedals?.addNote(courseAttack, courseRelease);
+        }
     }
 
     private static _fixValue(value: number): number {
@@ -218,6 +237,8 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
             value = (value * SynthConstants.MaxPitchWheel20) / SynthConstants.MaxPitchWheel;
 
             this._midiFile.addEvent(new NoteBendEvent(track, tick, channel, key, value));
+            // The second string of a pair bends together with the played string.
+            if (this._courseOffset !== undefined && key + this._courseOffset >= 0 && key + this._courseOffset <= 127) this._midiFile.addEvent(new NoteBendEvent(track, tick, channel, key + this._courseOffset, value));
         }
     }
 
