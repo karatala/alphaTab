@@ -636,6 +636,13 @@ export class Note {
      */
     public playbackPitchCurves?: Map<number, { duration: number; curves: { offset: number; duration: number; tempo: number; kind: 'bend' | 'whammy'; note: Note }[] }>;
 
+    /** Application linear gain ramp over the beat of this note: gain at the beat start and at the beat end, from 0 to 1.
+     * A missing ramp keeps full gain. Not saved notation.
+     * @clone_ignore
+     * @json_ignore
+     */
+    public playbackGainRamp?: { start: number; end: number };
+
 
     /**
      * @clone_ignore

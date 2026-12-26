@@ -819,8 +819,9 @@ export class MidiFileGenerator {
         for (const automation of beat.automations) {
             this._generateNonTempoAutomation(beat, automation, barStartTick, tempoOnBeatStart);
         }
+        const fadeEnvelope = beat.fade !== FadeType.None ? this._noteFadeEnvelope(beat, barStartTick, barStartTick + beatStart, audioDuration) : undefined;
         if (beat.fade !== FadeType.None) {
-            this._handler.setNoteGainEnvelope?.(this._noteFadeEnvelope(beat, barStartTick, barStartTick + beatStart, audioDuration));
+            this._handler.setNoteGainEnvelope?.(fadeEnvelope);
         }
         if (beat.isRest) {
             this._handler.addRest(track.index, barStartTick + beatStart, track.playbackInfo.primaryChannel);
@@ -833,6 +834,8 @@ export class MidiFileGenerator {
             for (const n of beat.notes) {
                 this._handler.setNoteTechniques?.(n);
                 const continued = n.tieOrigin || n.tieDestination || n.slideOrigin || n.slideTarget;
+                const ramp = n.playbackGainRamp;
+                if (ramp) this._handler.setNoteGainEnvelope?.(MidiFileGenerator._gainRampEnvelope(fadeEnvelope, barStartTick + beatStart, audioDuration, ramp));
                 if (continued) this._handler.beginNoteGain?.(n, barStartTick + beatStart);
                 this._generateNote(
                     n,
@@ -843,6 +846,7 @@ export class MidiFileGenerator {
                     rasgueadoInfo
                 );
                 if (continued) this._handler.endNoteGain?.();
+                if (ramp) this._handler.setNoteGainEnvelope?.(fadeEnvelope);
             }
         }
         this._handler.setNoteTechniques?.();
@@ -1461,6 +1465,14 @@ export class MidiFileGenerator {
             ...points.filter(point => point.tick > range.start && point.tick < range.end),
             { tick: Math.min(range.end, end), gain: noteGainAt(points, range.end) }
         ];
+    }
+
+    /** Multiplies an optional fade envelope with a linear application gain ramp over the beat. */
+    private static _gainRampEnvelope(fade: NoteGainPoint[] | undefined, start: number, duration: number, ramp: { start: number; end: number }): NoteGainPoint[] {
+        const end = start + Math.max(0, duration);
+        const rampAt = (tick: number) => end > start ? ramp.start + ((ramp.end - ramp.start) * Math.min(1, Math.max(0, (tick - start) / (end - start)))) : ramp.start;
+        const ticks = [...new Set([start, end, ...(fade ?? []).map(point => point.tick)])].sort((first, second) => first - second);
+        return ticks.map(tick => ({ tick, gain: (fade ? noteGainAt(fade, tick) : 1) * rampAt(tick) }));
     }
 
     private _generateFade(beat: Beat, barStart: number, beatStart: number, beatDuration: number): void {
@@ -2672,8 +2684,10 @@ export class MidiFileGenerator {
     public generateSingleNote(note: Note) {
         const tempo = this.prepareSingleBeat(note.beat);
         this._handler.setNoteTechniques?.(note);
-        if (note.beat.fade !== FadeType.None) {
-            this._handler.setNoteGainEnvelope?.(this._noteFadeEnvelope(note.beat, -note.beat.playbackStart, 0, note.beat.playbackDuration));
+        const fadeEnvelope = note.beat.fade !== FadeType.None ? this._noteFadeEnvelope(note.beat, -note.beat.playbackStart, 0, note.beat.playbackDuration) : undefined;
+        const envelope = note.playbackGainRamp ? MidiFileGenerator._gainRampEnvelope(fadeEnvelope, 0, note.beat.playbackDuration, note.playbackGainRamp) : fadeEnvelope;
+        if (envelope) {
+            this._handler.setNoteGainEnvelope?.(envelope);
         }
         this._generateNote(
             note,
