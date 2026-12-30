@@ -833,8 +833,8 @@ export class MidiFileGenerator {
             this._handler.setNoteTechniques?.(undefined, ['dead']);
             this._generateDeadSlap(beat, barStartTick, barStartTick + beatStart);
         } else {
-            const brushInfo = this._getBrushInfo(beat);
-            const rasgueadoInfo = this._getRasgueadoInfo(beat, audioDuration);
+            const brushInfo = this._getBrushInfo(beat, barStartTick + beatStart);
+            const rasgueadoInfo = this._getRasgueadoInfo(beat, audioDuration, barStartTick + beatStart);
             for (const n of beat.notes) {
                 this._handler.setNoteTechniques?.(n);
                 const continued = n.tieOrigin || n.tieDestination || n.slideOrigin || n.slideTarget;
@@ -1036,14 +1036,15 @@ export class MidiFileGenerator {
                 noteKey = articulation.outputMidiNumber;
             }
         }
+        const isApart = MidiFileGenerator._isApart(note, beatStart);
         const brushOffset: number =
-            rasgueadoInfo != null
+            rasgueadoInfo != null || isApart
                 ? 0
                 : note.isStringed
                   ? note.string <= brushInfo.length
                       ? brushInfo[note.string - 1]
                       : 0
-                  : MidiFileGenerator._getPitchBrushOffset(note);
+                  : MidiFileGenerator._getPitchBrushOffset(note, beatStart);
         const noteStart: number = beatStart + brushOffset + (note.playbackStartOffsets?.get(Math.round(beatStart)) ?? 0);
         const noteDuration: MidiNoteDuration = this._getNoteDuration(note, beatDuration, tempoOnBeatStart);
         noteDuration.untilTieOrSlideEnd -= brushOffset;
@@ -1110,7 +1111,7 @@ export class MidiFileGenerator {
         }
 
         // Rasgueado
-        if (note.beat.hasRasgueado) {
+        if (note.beat.hasRasgueado && !isApart) {
             this._generateRasgueado(track, note, noteStart, noteKey, velocity, channel, rasgueadoInfo!);
             // no further generation needed / supported
             return;
@@ -2462,7 +2463,7 @@ export class MidiFileGenerator {
         ]
     ]);
 
-    private _getRasgueadoInfo(beat: Beat, beatDuration: number): RasgueadoInfo | null {
+    private _getRasgueadoInfo(beat: Beat, beatDuration: number, beatStart: number): RasgueadoInfo | null {
         if (!beat.hasRasgueado) {
             return null;
         }
@@ -2483,7 +2484,7 @@ export class MidiFileGenerator {
         let stringUsed: number = 0;
         let stringCount: number = 0;
         for (const n of beat.notes) {
-            if (n.isTieDestination) {
+            if (n.isTieDestination || MidiFileGenerator._isApart(n, beatStart)) {
                 continue;
             }
             stringUsed |= 0x01 << (n.string - 1);
@@ -2516,7 +2517,11 @@ export class MidiFileGenerator {
         return info;
     }
 
-    private _getBrushInfo(beat: Beat): Int32Array {
+    private static _isApart(note: Note, beatStart: number): boolean {
+        return note.playbackApartTicks?.has(Math.round(beatStart)) ?? false;
+    }
+
+    private _getBrushInfo(beat: Beat, beatStart: number): Int32Array {
         const brushInfo = new Int32Array(beat.voice.bar.staff.tuning.length);
 
         if (beat.brushType) {
@@ -2526,7 +2531,7 @@ export class MidiFileGenerator {
             let stringUsed: number = 0;
             let stringCount: number = 0;
             for (const n of beat.notes) {
-                if (n.isTieDestination) {
+                if (n.isTieDestination || MidiFileGenerator._isApart(n, beatStart)) {
                     continue;
                 }
                 stringUsed |= 0x01 << (n.string - 1);
@@ -2551,10 +2556,10 @@ export class MidiFileGenerator {
      * Down types start at the lowest note, up types at the highest note, as on a string instrument.
      * The total spread is the beat brush duration; every note still ends with the beat.
      */
-    private static _getPitchBrushOffset(note: Note): number {
+    private static _getPitchBrushOffset(note: Note, beatStart: number): number {
         const beat = note.beat;
         if (!beat.brushType || note.isPercussion || note.isTieDestination) return 0;
-        const notes = beat.notes.filter(other => !other.isTieDestination && !other.isPercussion && !other.isStringed);
+        const notes = beat.notes.filter(other => !other.isTieDestination && !other.isPercussion && !other.isStringed && !MidiFileGenerator._isApart(other, beatStart));
         if (notes.length < 2) return 0;
         const down = beat.brushType === BrushType.ArpeggioDown || beat.brushType === BrushType.BrushDown;
         const pitch = note.realValue;

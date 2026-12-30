@@ -599,6 +599,13 @@ export class Note {
      */
     public playbackMutedTicks?: Set<number>;
 
+    /** Visits in which the note sounds apart from its chord, keyed by unshifted playback tick.
+     * Brush, arpeggio and rasgueado of the beat skip this note and do not count it.
+     * @clone_ignore
+     * @json_ignore
+     */
+    public playbackApartTicks?: Set<number>;
+
     /** Application attack offsets by unshifted playback tick.
      * @clone_ignore
      * @json_ignore
