@@ -19,6 +19,8 @@ export abstract class VerticalLayoutBase extends ScoreLayout {
     private _systems: StaffSystem[] = [];
     private _allMasterBarRenderers: MasterBarsRenderers[] = [];
     private _barsFromPreviousSystem: MasterBarsRenderers[] = [];
+    /** Unchanged bars of removed systems by master bar index. A partial update moves them to new systems. */
+    private _reusableMasterBarRenderers: Map<number, MasterBarsRenderers> = new Map();
 
     public override get systems(): StaffSystem[] {
         return this._systems;
@@ -131,6 +133,7 @@ export abstract class VerticalLayoutBase extends ScoreLayout {
         this.beamingRuleLookups.clear();
         const removedPartialIds = this._systemPartialIds.splice(systemIndex, this._systemPartialIds.length - systemIndex);
         this._allMasterBarRenderers = this._systems.flatMap(system => system.masterBarsRenderers);
+        this._collectReusableMasterBarRenderers(removedSystems, lastModifiedMasterBar);
         renderHints.firstChangedMasterBar = firstBarIndex;
         renderHints.useBoundsDelta = true;
         const invalidationCompletedAt = renderHints.measurePerformance ? performance.now() : 0;
@@ -155,9 +158,18 @@ export abstract class VerticalLayoutBase extends ScoreLayout {
             const previousSystemAtPosition = removedSystems[rebuiltSystemCount - 1];
             if (rebuiltSystemCount >= 2 && layoutResult.system.firstBarIndex > lastModifiedMasterBar && previousSystemAtPosition && layoutResult.system.lastBarIndex === previousSystemAtPosition.lastBarIndex) {
                 contextIsStable = true;
+                const nextSystem = removedSystems[rebuiltSystemCount];
+                if (nextSystem && nextSystem.masterBarsRenderers[0] === this._barsFromPreviousSystem[0]) {
+                    // The lookahead took bars out of this system. Assemble it again with the same bars.
+                    const nextResult = this._layoutAndRenderNextSystem(y, currentBarIndex, nextSystem);
+                    y = nextResult.y;
+                    currentBarIndex = nextResult.nextBarIndex;
+                    rebuiltSystemCount++;
+                }
                 break;
             }
         }
+        this._reusableMasterBarRenderers.clear();
         const rebuiltPartialIds = removedPartialIds.slice(0, rebuiltSystemCount);
         const preservedTailPartialIds = removedPartialIds.slice(rebuiltSystemCount);
         for (const removedPartialId of rebuiltPartialIds) {
@@ -435,8 +447,12 @@ export abstract class VerticalLayoutBase extends ScoreLayout {
         return y;
     }
 
-    private _layoutAndRenderNextSystem(y: number, currentBarIndex: number) {
-        const system: StaffSystem = this._createStaffSystem(currentBarIndex, this.lastBarIndex);
+    private _layoutAndRenderNextSystem(y: number, currentBarIndex: number, previousSystem?: StaffSystem) {
+        const system: StaffSystem = this._createStaffSystem(currentBarIndex, previousSystem?.lastBarIndex ?? this.lastBarIndex);
+        if (previousSystem) {
+            system.isFull = previousSystem.isFull;
+            system.isLast = previousSystem.isLast;
+        }
         this._systems.push(system);
         system.x = this.pagePadding![0];
         system.y = y;
@@ -593,7 +609,12 @@ export abstract class VerticalLayoutBase extends ScoreLayout {
                         ? multiBarRestInfo.get(barIndex)!
                         : null;
 
-                const renderers = system.addBars(this.renderer.tracks!, barIndex, additionalMultiBarsRestBarIndices);
+                let renderers = this._takeReusableMasterBarRenderers(barIndex, additionalMultiBarsRestBarIndices);
+                if (renderers) {
+                    system.addMasterBarRenderers(this.renderer.tracks!, renderers);
+                } else {
+                    renderers = system.addBars(this.renderer.tracks!, barIndex, additionalMultiBarsRestBarIndices);
+                }
                 this._allMasterBarRenderers.push(renderers);
                 barIndex = renderers.lastMasterBarIndex;
             }
@@ -632,6 +653,54 @@ export abstract class VerticalLayoutBase extends ScoreLayout {
         }
         system.isLast = endIndex === system.lastBarIndex;
         return system;
+    }
+
+    private _collectReusableMasterBarRenderers(removedSystems: StaffSystem[], lastModifiedMasterBar: number) {
+        // The first notes of a voice after the edit show their dynamics by the last notes before them, also across rests.
+        const voicesAfterEdit = new Set<string>();
+        for (let systemIndex = 0; systemIndex < removedSystems.length; systemIndex++) {
+            for (const renderers of removedSystems[systemIndex].masterBarsRenderers) {
+                if (renderers.masterBar.index <= lastModifiedMasterBar) {
+                    continue;
+                }
+                let canReuse = true;
+                for (let rendererIndex = 0; rendererIndex < renderers.renderers.length; rendererIndex++) {
+                    const renderer = renderers.renderers[rendererIndex];
+                    // A tie keeps the space of its old width in its bar, so a bar with ties is created again.
+                    if (renderer.ties.length > 0) {
+                        canReuse = false;
+                    }
+                    for (const voice of renderer.bar.voices) {
+                        const voiceKey = `${rendererIndex}/${voice.index}`;
+                        if (!voice.isEmpty && !voice.isRestOnly && !voicesAfterEdit.has(voiceKey)) {
+                            voicesAfterEdit.add(voiceKey);
+                            canReuse = false;
+                        }
+                    }
+                }
+                // The first two systems can depend on the edit, and the third one gives the lookahead bars.
+                if (canReuse && systemIndex > 2) {
+                    this._reusableMasterBarRenderers.set(renderers.masterBar.index, renderers);
+                }
+            }
+        }
+    }
+
+    private _takeReusableMasterBarRenderers(barIndex: number, additionalMultiBarRestIndexes: number[] | null): MasterBarsRenderers | null {
+        const renderers = this._reusableMasterBarRenderers.get(barIndex);
+        if (!renderers || (renderers.additionalMultiBarRestIndexes?.join() ?? '') !== (additionalMultiBarRestIndexes?.join() ?? '')) {
+            return null;
+        }
+        this._reusableMasterBarRenderers.delete(barIndex);
+        for (const renderer of renderers.renderers) {
+            renderer.afterReverted();
+        }
+        // The previous system could use a shorter note for the spacing. Start again from this bar only.
+        const info = renderers.layoutingInfo;
+        if (info.computedWithMinDuration !== info.localMinDuration) {
+            info.recomputeSpringConstants(info.localMinDuration);
+        }
+        return renderers;
     }
 
     private _needsLineBreak(barIndex: number) {

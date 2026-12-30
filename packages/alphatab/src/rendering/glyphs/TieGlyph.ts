@@ -406,12 +406,13 @@ export abstract class TieGlyph extends Glyph implements ITieGlyph {
     }
 
     public shouldCreateMultiSystemSlur(renderer: BarRendererBase) {
-        const endStaff = this.lookupEndBeatRenderer()?.staff;
-        if (!endStaff) {
+        const endRenderer = this.lookupEndBeatRenderer();
+        if (!endRenderer) {
             return true;
         }
 
-        return renderer.staff!.system.index < endStaff.system.index;
+        // A partial update can find the end bar in its old system, so compare bars and not system indexes.
+        return renderer.staff!.system.lastBarIndex < endRenderer.bar.index;
     }
 
     public static calculateActualTieHeight(
