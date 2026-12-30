@@ -42,9 +42,8 @@ export class ZipWriter {
         this._data = data;
     }
 
-    public writeEntry(entry: ZipEntry) {
+    public writeEntry(entry: ZipEntry, compressionMode: number = ZipEntry.CompressionMethodDeflate) {
         // 4.3.7 local file header
-        const compressionMode = ZipEntry.CompressionMethodDeflate;
 
         const compressedData = ByteBuffer.empty();
         const crc32 = this._compress(compressedData, entry.data, compressionMode);

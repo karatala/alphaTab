@@ -1,3 +1,4 @@
+import { MusicXmlTablatureMerger } from '@coderline/alphatab/importer/MusicXmlTablatureMerger';
 import { ScoreImporter } from '@coderline/alphatab/importer/ScoreImporter';
 import { UnsupportedFormatError } from '@coderline/alphatab/importer/UnsupportedFormatError';
 import { IOHelper } from '@coderline/alphatab/io/IOHelper';
@@ -19,6 +20,7 @@ import { FermataType, Fermata } from '@coderline/alphatab/model/Fermata';
 import { Fingers } from '@coderline/alphatab/model/Fingers';
 import { GolpeType } from '@coderline/alphatab/model/GolpeType';
 import { GraceType } from '@coderline/alphatab/model/GraceType';
+import { HarmonicType } from '@coderline/alphatab/model/HarmonicType';
 import { InstrumentArticulation } from '@coderline/alphatab/model/InstrumentArticulation';
 import { KeySignature } from '@coderline/alphatab/model/KeySignature';
 import { KeySignatureType } from '@coderline/alphatab/model/KeySignatureType';
@@ -35,11 +37,13 @@ import { BarNumberDisplay } from '@coderline/alphatab/model/RenderStylesheet';
 import { Score } from '@coderline/alphatab/model/Score';
 import { Section } from '@coderline/alphatab/model/Section';
 import { SimileMark } from '@coderline/alphatab/model/SimileMark';
+import { SlideInType } from '@coderline/alphatab/model/SlideInType';
 import { SlideOutType } from '@coderline/alphatab/model/SlideOutType';
 import { Staff } from '@coderline/alphatab/model/Staff';
 import { Track } from '@coderline/alphatab/model/Track';
 import { TremoloPickingEffect, TremoloPickingStyle } from '@coderline/alphatab/model/TremoloPickingEffect';
 import { TripletFeel } from '@coderline/alphatab/model/TripletFeel';
+import { Tuning } from '@coderline/alphatab/model/Tuning';
 import { VibratoType } from '@coderline/alphatab/model/VibratoType';
 import { Voice } from '@coderline/alphatab/model/Voice';
 import { AccidentalHelper } from '@coderline/alphatab/rendering/utils/AccidentalHelper';
@@ -73,6 +77,10 @@ class StaffContext {
     public ottavia: Ottavia | null = null;
     /** Open P.M. and let ring lines by their dashes number. */
     public techniqueLines: Map<string, TechniqueLine> = new Map<string, TechniqueLine>();
+    /** The staff has a TAB clef. */
+    public isTablature: boolean = false;
+    /** Strings with a tuning found from the notes, when the file has no staff-tuning. */
+    public inferredStrings: Set<number> | null = null;
 
     constructor() {
         this.tieStarts = new Set<Note>();
@@ -258,11 +266,42 @@ export class MusicXmlImporter extends ScoreImporter {
         this._score.stylesheet.hideDynamics = true;
 
         this._parseDom(dom);
+        for (const track of this._score.tracks) {
+            MusicXmlTablatureMerger.merge(track);
+            this._detectLegatoSlides(track);
+        }
         ModelUtils.consolidate(this._score);
         this._score.finish(this.settings);
         this._score.rebuildRepeatGroups();
 
         return this._score;
+    }
+
+    /**
+     * A slide with a slur between the same two notes is a legato slide: the second note has no own attack.
+     */
+    private _detectLegatoSlides(track: Track): void {
+        for (const staff of track.staves) {
+            for (const bar of staff.bars) {
+                for (const voice of bar.voices) {
+                    for (const beat of voice.beats) {
+                        for (const note of beat.notes) {
+                            if (
+                                note.slideOutType === SlideOutType.Shift &&
+                                note.slideTarget !== null &&
+                                note.slurDestination === note.slideTarget
+                            ) {
+                                note.slideOutType = SlideOutType.Legato;
+                                // alphaTab draws the slur of a legato slide itself
+                                note.slideTarget.isSlurDestination = false;
+                                note.slideTarget.slurOrigin = null;
+                                note.slurDestination = null;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private _extractMusicXml(): string {
@@ -1321,7 +1360,11 @@ export class MusicXmlImporter extends ScoreImporter {
             const automation = new Automation();
             automation.type = AutomationType.Tempo;
             automation.value = Number.parseFloat(element.attributes.get('tempo')!);
-            automation.ratioPosition = this._musicalPosition / masterBar.calculateDuration(false);
+            const offset = Number.parseFloat(element.findChildElement('offset')?.innerText ?? '0');
+            automation.ratioPosition =
+                (this._musicalPosition + this._musicXmlDivisionsToAlphaTabTicks(offset)) /
+                masterBar.calculateDuration(false);
+            automation.isVisible = false; // only a sound, the score shows no tempo here
             if (automation.value > 0 && !this._hasSameTempo(masterBar, automation)) {
                 masterBar.tempoAutomations.push(automation);
             }
@@ -1946,6 +1989,7 @@ export class MusicXmlImporter extends ScoreImporter {
             case 'tab':
                 bar.clef = Clef.G2;
                 bar.staff.showTablature = true;
+                this._getStaffContext(bar.staff).isTablature = true;
                 break;
             default:
                 bar.clef = Clef.G2;
@@ -2530,6 +2574,7 @@ export class MusicXmlImporter extends ScoreImporter {
         let isPitched = false;
         let isTransposed = false;
         let instrumentId: string | null = null;
+        let isCrossHead = false;
         const noteIsVisible = element.getAttribute('print-object', 'yes') !== 'no';
 
         // will create new beat with all information in the correct tree
@@ -2802,6 +2847,7 @@ export class MusicXmlImporter extends ScoreImporter {
                     preferredBeamDirection = this._parseStem(c);
                     break;
                 case 'notehead':
+                    isCrossHead = c.innerText === 'x';
                     if (note === null) {
                         Logger.warning('MusicXML', 'Malformed MusicXML, missing pitch or unpitched for note');
                     } else {
@@ -2859,6 +2905,10 @@ export class MusicXmlImporter extends ScoreImporter {
             // beat/voice/bar/staff tree (e.g. percussion clef context on the resolved staff).
             // Therefore this must run after ensureBeat() and after transposition has been applied.
             this._finalizeImportedNote(note, track, instrumentId, isPitched, noteIsVisible);
+            if (isCrossHead && note.isStringed && !note.beat.voice.bar.staff.isPercussion) {
+                note.isDead = true;
+                note.style!.noteHead = undefined; // dead notes have their own symbol
+            }
         }
     }
 
@@ -3617,10 +3667,18 @@ export class MusicXmlImporter extends ScoreImporter {
                 // case 'detached-legato': Not Supported
                 // case 'staccatissimo': Not Supported
                 // case 'spiccato': Not Supported
-                // case 'scoop': Not Supported
-                // case 'plop': Not Supported
-                // case 'doit': Not Supported
-                // case 'falloff': Not Supported
+                case 'scoop':
+                    note.slideInType = SlideInType.IntoFromBelow;
+                    break;
+                case 'plop':
+                    note.slideInType = SlideInType.IntoFromAbove;
+                    break;
+                case 'doit':
+                    note.slideOutType = SlideOutType.OutUp;
+                    break;
+                case 'falloff':
+                    note.slideOutType = SlideOutType.OutDown;
+                    break;
                 // case 'breath-mark': Not Supported
                 // case 'caesura': Not Supported
                 // case 'stress': Not Supported
@@ -3642,6 +3700,11 @@ export class MusicXmlImporter extends ScoreImporter {
                     beat.pickStroke = PickStroke.Down;
                     break;
                 case 'harmonic':
+                    if (note) {
+                        note.harmonicType = c.findChildElement('artificial')
+                            ? HarmonicType.Artificial
+                            : HarmonicType.Natural;
+                    }
                     break;
                 // case 'open-string': Not supported
                 // case 'thumb-position': Not supported
@@ -3667,6 +3730,7 @@ export class MusicXmlImporter extends ScoreImporter {
                 case 'string':
                     if (note) {
                         const stringNumber = Number.parseInt(c.innerText, 10);
+                        this._ensureTablatureTuning(beat.voice.bar.staff, stringNumber);
                         const stringCount = beat.voice.bar.staff.tuning.length;
                         // without a tuning for this string only the pitch is known
                         if (stringNumber >= 1 && stringNumber <= stringCount) {
@@ -3686,7 +3750,11 @@ export class MusicXmlImporter extends ScoreImporter {
                     bends.push(c);
                     break;
                 case 'tap':
-                    beat.tap = true;
+                    if (note && c.getAttribute('hand', 'right') === 'left') {
+                        note.isLeftHandTapped = true;
+                    } else {
+                        beat.tap = true;
+                    }
                     break;
                 // case 'heel': Not supported
                 // case 'toe': Not supported
@@ -3718,9 +3786,128 @@ export class MusicXmlImporter extends ScoreImporter {
             }
         }
 
-        if (note && bends.length > 0) {
-            this._parseBends(bends, note);
+        if (note) {
+            this._inferStringTuning(note);
         }
+
+        if (note && note.harmonicType !== HarmonicType.None) {
+            // a natural harmonic is touched at its fret, MusicXML has no touch point for an artificial one
+            const touchFret = note.harmonicType === HarmonicType.Natural && note.isStringed ? note.fret : 12;
+            note.harmonicValue = ModelUtils.deltaFretToHarmonicValue(touchFret);
+        }
+
+        const noteBends = bends.filter(b => !b.findChildElement('with-bar'));
+        if (note && noteBends.length > 0) {
+            if (noteBends.some(b => b.attributes.has('last-beat'))) {
+                for (const point of this._parseTimedBends(noteBends, false)) {
+                    note.addBendPoint(point);
+                }
+            } else {
+                this._parseBends(noteBends, note);
+            }
+        }
+        const whammyBends = bends.filter(b => b.findChildElement('with-bar') !== null);
+        if (whammyBends.length > 0 && !beat.hasWhammyBar) {
+            for (const point of this._parseTimedBends(whammyBends, true)) {
+                beat.addWhammyBarPoint(point);
+            }
+        }
+    }
+
+    /**
+     * A TAB staff can come without staff-tuning. Start with the usual tuning for its string count,
+     * the notes then correct every string they use.
+     */
+    private _ensureTablatureTuning(staff: Staff, stringNumber: number): void {
+        const context = this._getStaffContext(staff);
+        if (!context.isTablature || staff.tuning.length > 0) {
+            return;
+        }
+        const lineCount = Math.max(
+            staff.standardNotationLineCount === Staff.DefaultStandardNotationLineCount
+                ? 6
+                : staff.standardNotationLineCount,
+            stringNumber
+        );
+        const tuning = Tuning.getDefaultTuningFor(lineCount);
+        if (tuning === null) {
+            return;
+        }
+        staff.stringTuning = new Tuning('', tuning.tunings.slice(), false);
+        staff.showStandardNotation = false;
+        context.inferredStrings = new Set<number>();
+    }
+
+    private _inferStringTuning(note: Note): void {
+        const staff = note.beat.voice.bar.staff;
+        const inferredStrings = this._getStaffContext(staff).inferredStrings;
+        if (inferredStrings === null || !note.isStringed || note.octave < 0 || note.harmonicType !== HarmonicType.None) {
+            return;
+        }
+        const openPitch = note.octave * 12 + note.tone - note.fret - staff.capo;
+        const index = staff.tuning.length - note.string;
+        if (!inferredStrings.has(note.string)) {
+            inferredStrings.add(note.string);
+            staff.tuning[index] = openPitch;
+        } else if (staff.tuning[index] !== openPitch) {
+            // the pitch is certain, the string is not
+            note.beat.noteStringLookup.delete(note.string);
+            note.string = Number.NaN;
+        }
+    }
+
+    /**
+     * Reads bends by the first-beat and last-beat percentages of the note duration.
+     * Without them the bends share the duration equally.
+     */
+    private _parseTimedBends(elements: XmlNode[], withBar: boolean): BendPoint[] {
+        const points: BendPoint[] = [];
+        const addPoint = (percent: number, value: number) => {
+            const position = Math.round((percent / 100) * BendPoint.MaxPosition * 1000) / 1000;
+            const offset = ModelUtils.clamp(position, 0, BendPoint.MaxPosition);
+            const last = points.length > 0 ? points[points.length - 1] : null;
+            if (last === null || last.offset !== offset || last.value !== value) {
+                points.push(new BendPoint(offset, value));
+            }
+        };
+
+        const moves = elements.filter(b => !b.findChildElement('pre-bend')).length;
+        let moveIndex = 0;
+        let value = 0; // in 1/4 tones
+        for (const bend of elements) {
+            const alterElement = bend.findChildElement('bend-alter');
+            const alter = alterElement ? Math.round(Number.parseFloat(alterElement.innerText) * 2) : 0;
+            if (bend.findChildElement('pre-bend')) {
+                value = alter;
+                addPoint(0, value);
+            } else {
+                const first = bend.getAttribute('first-beat', ((moveIndex * 100) / moves).toString());
+                const last = bend.getAttribute('last-beat', (((moveIndex + 1) * 100) / moves).toString());
+                addPoint(Number.parseFloat(first), value);
+                value += alter;
+                addPoint(Number.parseFloat(last), value);
+                moveIndex++;
+            }
+        }
+        if (points.length === 1) {
+            addPoint(100, value);
+            if (points.length === 1) {
+                return [];
+            }
+        }
+        // alphaTab reduces graphs with 3 or 4 points to their kind and drops the time of the middle points.
+        // Equal copies of the last point keep the times. A bend with release and a whammy dip keep their times anyway.
+        const middle = points[1].value;
+        const isPeak =
+            points.length <= 4 &&
+            points[points.length - 2].value === middle &&
+            (middle > Math.max(points[0].value, value) || (withBar && middle < Math.min(points[0].value, value)));
+        if (points.length > 2 && !isPeak) {
+            while (points.length < 5) {
+                points.push(new BendPoint(points[points.length - 1].offset, value));
+            }
+        }
+        return points;
     }
 
     private _parseBends(elements: XmlNode[], note: Note): void {
@@ -3808,6 +3995,7 @@ export class MusicXmlImporter extends ScoreImporter {
     }
 
     private _currentTrillStep: number = -1;
+    private _currentVibrato: VibratoType = VibratoType.Slight;
 
     private static _parseTrillStep(value: string): number {
         switch (value) {
@@ -3856,7 +4044,13 @@ export class MusicXmlImporter extends ScoreImporter {
                             note.trillValue = note.calculateRealValue(false, false) + this._currentTrillStep;
                         }
                     } else {
-                        note.vibrato = VibratoType.Slight;
+                        // only the start names the kind of the line
+                        if (c.getAttribute('type') !== 'stop') {
+                            this._currentVibrato = c.getAttribute('smufl', '').includes('Wide')
+                                ? VibratoType.Wide
+                                : VibratoType.Slight;
+                        }
+                        note.vibrato = this._currentVibrato;
                     }
                     break;
                 case 'mordent':
@@ -3910,6 +4104,10 @@ export class MusicXmlImporter extends ScoreImporter {
     private _parseTied(element: XmlNode, note: Note, staff: Staff): void {
         const type = element.getAttribute('type');
         const number = element.getAttribute('number', '');
+        if (type === 'let-ring') {
+            note.isLetRing = true;
+            return;
+        }
 
         const context = this._getStaffContext(staff);
 
