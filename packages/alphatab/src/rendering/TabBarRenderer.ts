@@ -175,7 +175,7 @@ export class TabBarRenderer extends LineBarRenderer {
     }
 
     protected override get shouldCollapseRests(): boolean {
-        return this.settings.notation.collapseRestBars && this.bar.isRestOnly && !this.bar.isEmpty;
+        return this.settings.notation.collapseRestBars && !this.additionalMultiRestBars && this.bar.isRestOnly && !this.bar.isEmpty;
     }
 
     protected override paintCollapsedRest(cx: number, cy: number, canvas: ICanvas): void {
