@@ -106,9 +106,11 @@ export class AlphaSynthMidiFileHandler implements IMidiFileHandler {
     }
 
     public finishSustainPedalPlayback(tick: number) {
+        // Place all events by their written times before the pedal moves note releases.
+        const trackEvents = this._sustainPedals ? this._midiFile.tracks.map(track => track.events) : [];
         if (this._sustainPedals?.finish(tick, this.tickShift)) {
-            for (const track of this._midiFile.tracks) {
-                track.events.sort((first, second) => first.tick - second.tick);
+            for (const events of trackEvents) {
+                events.sort((first, second) => first.tick - second.tick);
             }
         }
         this._sustainPedals = null;

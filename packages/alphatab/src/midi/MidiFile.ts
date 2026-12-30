@@ -23,31 +23,58 @@ export enum MidiFileFormat {
  * @public
  */
 export class MidiTrack {
+    private static readonly _maxPendingEvents: number = 4096;
+
+    private readonly _events: MidiEvent[] = [];
+    private readonly _pendingEvents: MidiEvent[] = [];
+
     /**
      * Gets a list of midi events sorted by time.
      */
-    public readonly events: MidiEvent[] = [];
+    public get events(): MidiEvent[] {
+        this._mergePendingEvents();
+        return this._events;
+    }
 
     /**
      * Adds the given midi event a the correct time position into the file.
      */
     public addEvent(e: MidiEvent): void {
-        if (this.events.length === 0 || e.tick >= this.events[this.events.length - 1].tick) {
-            this.events.push(e);
-        } else {
-            let insertPos: number = this.events.length;
-            while (insertPos > 0) {
-                const prevItem: MidiEvent = this.events[insertPos - 1];
-                if (prevItem.tick > e.tick) {
-                    insertPos--;
-                } else {
-                    break;
-                }
-            }
-            this.events.splice(insertPos, 0, e);
+        this._pendingEvents.push(e);
+        if (this._pendingEvents.length >= MidiTrack._maxPendingEvents) {
+            this._mergePendingEvents();
         }
     }
 
+    /**
+     * Moves the collected events to their time positions in one pass.
+     * Events with the same time keep the order in which they were added.
+     */
+    private _mergePendingEvents(): void {
+        const pending = this._pendingEvents;
+        if (pending.length === 0) {
+            return;
+        }
+        const events = this._events;
+        let existing: number = events.length - 1;
+        pending.sort((first, second) => first.tick - second.tick);
+        for (const e of pending) {
+            events.push(e);
+        }
+        let added: number = pending.length - 1;
+        let target: number = events.length - 1;
+        while (added >= 0 && existing >= 0) {
+            if (events[existing].tick > pending[added].tick) {
+                events[target--] = events[existing--];
+            } else {
+                events[target--] = pending[added--];
+            }
+        }
+        while (added >= 0) {
+            events[target--] = pending[added--];
+        }
+        pending.splice(0, pending.length);
+    }
     /**
      * Writes the midi track as binary into the given stream.
      * @returns The stream to write to.
