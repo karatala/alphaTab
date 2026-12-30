@@ -1097,9 +1097,16 @@ export class MidiFileGenerator {
             initialBend = MidiFileGenerator.getPitchWheel(0);
         }
 
+        // The target of a legato slide continues the sound of the first note, so its pitch changes start from the reached pitch.
+        const slidePitch = this._legatoSlidePitch(note);
+        const soundKey = noteKey - slidePitch / 2;
+        if (slidePitch !== 0 && initialBend >= 0) {
+            initialBend += MidiFileGenerator.getPitchWheel(slidePitch) - MidiFileGenerator.getPitchWheel(0);
+        }
+
         const pitchEndTick = bendWindow?.endTick ?? whammyWindow?.endTick;
         if (initialBend >= 0 && (pitchEndTick === undefined || noteStart <= pitchEndTick)) {
-            this._handler.addNoteBend(track.index, noteStart, channel, noteKey, initialBend);
+            this._handler.addNoteBend(track.index, noteStart, channel, soundKey, initialBend);
         }
 
         // Rasgueado
@@ -1152,7 +1159,13 @@ export class MidiFileGenerator {
             if (bendWindow) {
                 this._generateBendWindow(note, noteStart, noteDuration.noteOnly, noteKey, channel, tempoOnBeatStart, bendWindow, nativeNoteLength);
             } else {
-                this._generateBend(note, noteStart, noteDuration, noteKey, channel, tempoOnBeatStart, projectedDuration !== undefined);
+                const shift = MidiFileGenerator.getPitchWheel(slidePitch) - MidiFileGenerator.getPitchWheel(0);
+                const emit =
+                    slidePitch === 0
+                        ? undefined
+                        : (tick: number, value: number) =>
+                              this._handler.addNoteBend(track.index, tick, channel, soundKey, value + shift);
+                this._generateBend(note, noteStart, noteDuration, noteKey, channel, tempoOnBeatStart, projectedDuration !== undefined, undefined, emit);
             }
         } else if (note.beat.hasWhammyBar && note.index === 0) {
             if (!whammyWindow) {
@@ -1167,12 +1180,12 @@ export class MidiFileGenerator {
                         (tick, value) => emit(tick + (start - beatStart), value)));
             }
         } else if (note.slideInType !== SlideInType.None || note.slideOutType !== SlideOutType.None) {
-            this._generateSlide(note, noteStart, noteDuration, noteKey, channel, tempoOnBeatStart);
+            this._generateSlide(note, noteStart, noteDuration, soundKey, channel, tempoOnBeatStart, slidePitch);
         } else if (
             note.vibrato !== VibratoType.None ||
             (note.isTieDestination && note.tieOrigin!.vibrato !== VibratoType.None)
         ) {
-            this._generateVibrato(note, noteStart, noteDuration, noteKey, channel);
+            this._generateVibrato(note, noteStart, noteDuration, soundKey, channel, slidePitch);
         }
 
         // for tied notes, and target notes of legato slides we do not pick the note
@@ -1535,12 +1548,35 @@ export class MidiFileGenerator {
         }
     }
 
+    /**
+     * Gets the distance in quarter tones from the first note of a legato slide to the given note.
+     * Only the first note is picked. All other notes of the slide and their ties continue its sound.
+     */
+    private _legatoSlidePitch(note: Note): number {
+        let first: Note = note;
+        while (true) {
+            if (first.isTieDestination && first.tieOrigin) {
+                first = first.tieOrigin;
+            } else if (first.slideOrigin && first.slideOrigin.slideOutType === SlideOutType.Legato) {
+                first = first.slideOrigin;
+            } else {
+                break;
+            }
+        }
+        return first === note
+            ? 0
+            : (note.calculateRealValue(this.applyTranspositionPitches, true) -
+                  first.calculateRealValue(this.applyTranspositionPitches, true)) *
+                  2;
+    }
+
     private _generateVibrato(
         note: Note,
         noteStart: number,
         noteDuration: MidiNoteDuration,
         noteKey: number,
-        channel: number
+        channel: number,
+        slidePitch: number
     ): void {
         let phaseLength: number = 0;
         let bendAmplitude: number = 0;
@@ -1569,6 +1605,7 @@ export class MidiFileGenerator {
             const bendPoints = note.tieOrigin!.bendPoints!;
             bendBase = bendPoints[bendPoints.length - 1].value;
         }
+        bendBase += slidePitch;
         this._generateVibratorWithParams(
             noteStart,
             noteDuration.noteOnly,
@@ -1644,7 +1681,8 @@ export class MidiFileGenerator {
         noteDuration: MidiNoteDuration,
         noteKey: number,
         channel: number,
-        tempoOnBeatStart: number
+        tempoOnBeatStart: number,
+        slidePitch: number
     ) {
         const duration: number =
             note.slideOutType === SlideOutType.Legato ? noteDuration.noteOnly : noteDuration.untilTieOrSlideEnd;
@@ -1697,6 +1735,10 @@ export class MidiFileGenerator {
                 playedBendPoints.push(new BendPoint(BendPoint.MaxPosition - simpleSlideDurationOffset, 0));
                 playedBendPoints.push(new BendPoint(BendPoint.MaxPosition, simpleSlidePitchOffset));
                 break;
+        }
+
+        for (const point of playedBendPoints) {
+            point.value += slidePitch;
         }
 
         this._generateWhammyOrBend(noteStart, duration, playedBendPoints, tempoOnBeatStart, (tick, value) => {
