@@ -318,8 +318,9 @@ export class EffectBand extends Glyph {
                         : EffectBarGlyphSizing.SingleOnBeatToEnd;
                 if (b.index > 0 || this.renderer.index > 0) {
                     // check if the previous beat also had this effect
-                    const prevBeat = b.previousBeat!;
-                    if (this.info.shouldCreateGlyph(this.renderer.settings, prevBeat)) {
+                    // a voice which starts in a later bar has no previous beat
+                    const prevBeat = b.previousBeat;
+                    if (prevBeat && this.info.shouldCreateGlyph(this.renderer.settings, prevBeat)) {
                         // first load the effect bar renderer and glyph
                         let prevEffect: EffectGlyph | null = null;
                         if (b.index > 0 && this._effectGlyphs[b.voice.index].has(prevBeat.index)) {
