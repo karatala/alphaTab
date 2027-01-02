@@ -71,6 +71,11 @@ export interface ISynthOutput {
     activate(): void;
 
     /**
+     * Allows the output to queue more audio than usual. Disable it for live input, which needs a short queue.
+     */
+    setReserve?(enabled: boolean): void;
+
+    /**
      * Fired when the output has been successfully opened and is ready to play samples.
      */
     readonly ready: IEventEmitter;

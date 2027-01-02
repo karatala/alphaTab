@@ -79,6 +79,9 @@ export class AlphaSynthWebWorklet {
                 private _outputBuffer: Float32Array = new Float32Array(0);
                 private _circularBuffer!: CircularSampleBuffer;
                 private _bufferCount: number = 0;
+                private readonly _reserveBufferCount: number;
+                private _useReserve = false;
+                private _isDrained = false;
                 private _requestedBufferCount: number = 0;
                 private _unreportedFrames = 0;
                 private _isStopped = false;
@@ -96,8 +99,9 @@ export class AlphaSynthWebWorklet {
                             1000 /
                             frames
                     ));
+                    this._reserveBufferCount = Math.ceil(((options.processorOptions.reserveInMilliseconds ?? 0) * sampleRate) / 1000 / frames);
                     this._circularBuffer = new CircularSampleBuffer(
-                        this._packetSamples * this._bufferCount
+                        this._packetSamples * Math.max(this._bufferCount, this._reserveBufferCount)
                     );
 
                     this.port.addEventListener('message', e => this._handleMessage(e));
@@ -118,10 +122,15 @@ export class AlphaSynthWebWorklet {
                             const f: Float32Array = data.samples;
                             this._circularBuffer.write(f, 0, f.length);
                             this._requestedBufferCount--;
+                            // The player has no more audio: do not repeat the many requests of the reserve.
+                            this._isDrained = f.length === 0;
                             break;
                         case 'alphaSynth.output.resetSamples':
                             this._circularBuffer.clear();
                             this._unreportedFrames = 0;
+                            break;
+                        case 'alphaSynth.output.reserve':
+                            this._useReserve = data.enabled;
                             break;
                         case 'alphaSynth.output.stop':
                             this._isStopped = true;
@@ -189,6 +198,15 @@ export class AlphaSynthWebWorklet {
                 }
 
                 private _requestBuffers(): void {
+                    if (this._useReserve && !this._isDrained && this._reserveBufferCount > this._bufferCount) {
+                        // Keep the reserve full: a stop in message delivery can come at any time.
+                        const reserveSamples = this._reserveBufferCount * this._packetSamples;
+                        while (this._circularBuffer.count + (this._requestedBufferCount + 1) * this._packetSamples <= reserveSamples) {
+                            (this._streamPort ?? this.port).postMessage({ cmd: 'alphaSynth.output.sampleRequest' });
+                            this._requestedBufferCount++;
+                        }
+                        return;
+                    }
                     // if we fall under the half of buffers
                     // we request one half
                     const halfBufferCount = Math.max(1, (this._bufferCount / 2) | 0);
@@ -222,6 +240,11 @@ export class AlphaSynthWebWorklet {
 export class AlphaSynthAudioWorkletOutput extends AlphaSynthWebAudioOutputBase {
     private _worklet: AudioWorkletNode<IAlphaSynthWorkerMessage> | null = null;
     private _bufferTimeInMilliseconds: number = 0;
+    /**
+     * The queue while the player allows a reserve. WebKit sends worker messages through the page main thread,
+     * so a busy page delays them. 0 keeps the usual queue.
+     */
+    public reserveInMilliseconds: number = 0;
     private _synthWorker: IAlphaSynthWorker | null = null;
     private readonly _settings: Settings;
     private _boundHandleMessage: (e: MessageEvent<IAlphaSynthWorkerMessage>) => void;
@@ -263,7 +286,8 @@ export class AlphaSynthAudioWorkletOutput extends AlphaSynthWebAudioOutputBase {
                 // Some devices take one large block at a time (80 ms on a Galaxy Tab S3). All its quanta render before new
                 // samples can arrive, and a refill starts below half of the queue. Four blocks keep one block and a reserve in that half.
                 bufferTimeInMilliseconds: Math.max(this._bufferTimeInMilliseconds, (ctx.baseLatency || 0) * 4000),
-                sampleBufferSize: this.sampleBufferSize
+                sampleBufferSize: this.sampleBufferSize,
+                reserveInMilliseconds: this.reserveInMilliseconds
             }
         }) as AudioWorkletNode<IAlphaSynthWorkerMessage>;
 

@@ -175,6 +175,7 @@ export type IAlphaSynthWorkerMessage =
 
     /* worker -> output */
     | { cmd: 'alphaSynth.output.addSamples'; samples: Float32Array }
+    | { cmd: 'alphaSynth.output.reserve'; enabled: boolean }
     | { cmd: 'alphaSynth.output.play'; streamId: number }
     | { cmd: 'alphaSynth.output.pause' }
     | { cmd: 'alphaSynth.output.stop' }

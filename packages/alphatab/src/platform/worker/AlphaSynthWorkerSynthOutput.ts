@@ -25,6 +25,7 @@ export class AlphaSynthWorkerSynthOutput implements ISynthOutput {
     private _main: IAlphaTabWorkerGlobalScope<IAlphaSynthWorkerMessage>;
     private _streamPort: MessagePort | null = null;
     private _streamId = 0;
+    private _reserve = false;
 
     public get sampleRate(): number {
         return AlphaSynthWorkerSynthOutput.preferredSampleRate;
@@ -58,6 +59,10 @@ export class AlphaSynthWorkerSynthOutput implements ISynthOutput {
                 this._streamPort = data.port;
                 this._streamPort.onmessage = event => this._handleMessage(event);
                 this._streamPort.start();
+                // Each stream starts with the short queue.
+                if (this._reserve) {
+                    this._streamPort.postMessage({ cmd: 'alphaSynth.output.reserve', enabled: true });
+                }
                 break;
             case 'alphaSynth.output.sampleRequest':
                 (this.sampleRequest as EventEmitter).trigger();
@@ -77,6 +82,14 @@ export class AlphaSynthWorkerSynthOutput implements ISynthOutput {
             cmd: 'alphaSynth.output.addSamples',
             samples: prepareForPostMessage(samples)
         });
+    }
+
+    public setReserve(enabled: boolean): void {
+        if (this._reserve === enabled) {
+            return;
+        }
+        this._reserve = enabled;
+        this._streamPort?.postMessage({ cmd: 'alphaSynth.output.reserve', enabled });
     }
 
     public play(): void {
